@@ -30,7 +30,7 @@ function metrics(container, values) {
 }
 
 async function photoFor(file) {
-  if (!file || file.size > 20 * 1024 * 1024) throw Error('Pilih foto berukuran maksimal 20 MB.');
+  if (!file) throw Error('Ambil atau pilih foto karyawan.');
   const url=URL.createObjectURL(file);
   try {
     const image=new Image();
@@ -39,7 +39,7 @@ async function photoFor(file) {
     catch { throw Error('Foto tidak bisa dibaca. Pilih foto lain.'); }
     const canvas=document.createElement('canvas');
     const ctx=canvas.getContext('2d');
-    for (const size of [384,288,224]) {
+    for (const size of [384,288,224,160]) {
       const scale=Math.min(1,size/Math.max(image.width,image.height));
       canvas.width=Math.max(1,Math.round(image.width*scale));
       canvas.height=Math.max(1,Math.round(image.height*scale));
@@ -51,7 +51,7 @@ async function photoFor(file) {
         if (photo.startsWith('data:image/jpeg;base64,') && photo.length<=32*1024+23) return photo;
       }
     }
-    throw Error('Foto belum bisa diperkecil. Pilih foto lain.');
+    throw Error('Foto tidak bisa diproses di browser ini. Ambil atau pilih foto lain.');
   } finally { URL.revokeObjectURL(url); }
 }
 
@@ -61,6 +61,8 @@ export async function startAdmin() {
   const personDialog=$('person-dialog'), tagDialog=$('tag-dialog'), correctionDialog=$('correction-dialog');
   const registerDialog=$('register-dialog'), register=$('register'), preview=$('photo-preview');
   const closeRegister=$('close-register');
+  const photoInputs=[register.elements.cameraPhoto,register.elements.photo];
+  let selectedPhoto=null, compressedPhoto=null;
   const alert = (message,error=false)=>status('admin-status',message,error);
   const reportFilter=$('report-status-filter'), divisionFilter=$('report-division');
   const monthSelect=reportForm.elements.month;
@@ -133,30 +135,37 @@ export async function startAdmin() {
   registerDialog.addEventListener('cancel',event=>{
     if (closeRegister.disabled) event.preventDefault();
   });
-  register.elements.photo.addEventListener('change',async ()=>{
-    const file=register.elements.photo.files[0];
+  for (const picker of photoInputs) picker.addEventListener('change',async ()=>{
+    const file=picker.files[0];
+    if (!file) return;
+    for (const other of photoInputs) if (other!==picker) other.value='';
+    selectedPhoto=file;
+    compressedPhoto=photoFor(file);
     preview.hidden=true;
     preview.removeAttribute('src');
-    status('register-status','');
-    if (!file) return;
+    status('register-status','Memperkecil foto…');
     try {
-      const photo=await photoFor(file);
-      if (register.elements.photo.files[0]!==file) return;
+      const photo=await compressedPhoto;
+      if (selectedPhoto!==file) return;
       preview.src=photo;
       preview.hidden=false;
+      status('register-status','');
     } catch (error) {
-      if (register.elements.photo.files[0]===file) status('register-status',error.message,true);
+      if (selectedPhoto===file) status('register-status',error.message,true);
     }
   });
   register.addEventListener('submit',async event=>{
     event.preventDefault();
     const submit=event.submitter;
     submit.disabled=closeRegister.disabled=true;
+    for (const picker of photoInputs) picker.disabled=true;
     status('register-status','Menyimpan pendaftaran…');
     try {
-      const {name,division,photo}=register.elements;
-      const result=await api('/api/admin/register',{name:name.value,division:division.value,photo:await photoFor(photo.files[0])});
+      const {name,division}=register.elements;
+      if (!selectedPhoto) throw Error('Ambil atau pilih foto karyawan.');
+      const result=await api('/api/admin/register',{name:name.value,division:division.value,photo:await compressedPhoto});
       register.reset();
+      selectedPhoto=compressedPhoto=null;
       preview.hidden=true;
       preview.removeAttribute('src');
       status('register-status','');
@@ -177,7 +186,10 @@ export async function startAdmin() {
     } catch (error) {
       if (error.status===401) noticeError(error);
       else status('register-status',error.message,true);
-    } finally { submit.disabled=closeRegister.disabled=false; }
+    } finally {
+      submit.disabled=closeRegister.disabled=false;
+      for (const picker of photoInputs) picker.disabled=false;
+    }
   });
   search.addEventListener('input',drawPeople);
   $('people-filter').addEventListener('change',drawPeople);

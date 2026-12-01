@@ -13,7 +13,7 @@ Butuh Node.js 24 atau lebih baru.
 
 ## Alur kerja
 
-1. Admin masuk ke panel **Karyawan → Daftar karyawan**, isi nama dan divisi, lalu pilih foto karyawan. Aplikasi memperkecil foto menjadi JPEG maksimal 24 KiB sebelum mengunggahnya.
+1. Admin masuk ke panel **Karyawan → Daftar karyawan**, isi nama dan divisi, lalu ambil foto dari kamera HP atau pilih foto dari perangkat. Aplikasi otomatis memperkecil foto menjadi JPEG sebelum mengunggahnya.
 2. Setelah menyimpan pendaftaran, periksa data dan isi nomor rekening. **Setujui dan buat QR** membuka name tag berisi nama perusahaan, foto, nama karyawan, dan QR. Klik **Cetak name tag**. Sampaikan PIN Cek Absen secara pribadi. Gunakan **Ganti QR dan PIN** jika kartu perlu diganti. Riwayat absensi tetap tercatat pada kode karyawan yang sama.
 3. Admin buka **Area absensi**. Gunakan **Posisi saya** untuk melihat posisi perangkat, klik peta untuk menentukan pusat, atur radius, lalu simpan.
 4. Karyawan buka **Absensi** dan scan QR. Jam pertama adalah masuk. Sebelum tiga jam, pemindaian ulang menampilkan waktu masuk. Tepat tiga jam atau lebih, pemindaian berikutnya mencatat keluar. Hari mengikuti WIB. Satu hari hanya punya satu pasangan masuk dan keluar.
