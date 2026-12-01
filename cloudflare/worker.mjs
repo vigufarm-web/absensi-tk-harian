@@ -1,4 +1,4 @@
-import { attendancePeriod, bankMatchSql, duplicatePeopleSql, duplicatePersonWarning, locationStatus, nameMatchSql, periodFor, THREE_HOURS, validPoint, workDate } from './rules.mjs';
+import { bankMatchSql, duplicatePeopleSql, duplicatePersonWarning, locationStatus, nameMatchSql, periodFor, THREE_HOURS, validPoint, workDate } from './rules.mjs';
 
 const divisions=['Pisang','Padi','Infra','GIS','Kantor & Gudang','Keamanan','Lainnya'];
 const adminUsername='OJORA';
@@ -13,7 +13,6 @@ const digest=async value=>hex(await crypto.subtle.digest('SHA-256',encoder.encod
 const token=()=>btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24))))
   .replaceAll('+','-').replaceAll('/','_');
 const card=()=> 'TKH1:' + token();
-const pin=()=>String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6,'0');
 const equal=(a,b)=>{
   if (a.length!==b.length) return false;
   let different=0;
@@ -78,14 +77,6 @@ async function applyRate(db,key,maximum,span,now) {
     RETURNING count`).bind(key,now+span,now,maximum+1,now).first();
   if (row.count>maximum) problem(429,'Terlalu banyak percobaan. Coba lagi nanti.');
 }
-async function signPin(secret,salt,code) {
-  const key=await crypto.subtle.importKey('raw',encoder.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
-  return hex(await crypto.subtle.sign('HMAC',key,encoder.encode(salt+':'+code)));
-}
-async function makeCard(secret) {
-  const code=pin(), salt=token();
-  return {card:card(),code,salt,hash:await signPin(secret,salt,code)};
-}
 
 async function scan(db,input,now) {
   if (typeof input.card!=='string' || !cardPattern.test(input.card)) problem(404,'QR tidak dikenali.');
@@ -95,7 +86,7 @@ async function scan(db,input,now) {
     stale:'Posisi GPS belum siap. Coba cari posisi lagi.',outside:'Anda berada di luar area absensi.',
     uncertain:'GPS belum cukup akurat atau dekat batas. Coba dari area yang lebih terbuka.'};
   if (check!=='inside') problem(422,errors[check]);
-  const person=await db.prepare("SELECT id,name,division FROM people WHERE card=? AND status='active'").bind(input.card).first();
+  const person=await db.prepare("SELECT id,name,division,photo FROM people WHERE card=? AND status='active'").bind(input.card).first();
   if (!person) problem(404,'QR tidak aktif atau tidak dikenali.');
   const date=workDate(now), change=token();
   // A single statement handles concurrent scans. The zone revision and active card
@@ -109,7 +100,7 @@ async function scan(db,input,now) {
     RETURNING day,in_at,out_at,action_id`).bind(date,now,change,person.id,input.card,zone.revision,THREE_HOURS,THREE_HOURS).first();
   if (!record) problem(409,'Area atau name tag baru berubah. Scan ulang.');
   const action=record.action_id===change?(record.out_at===null?'in':'out'):(record.out_at===null?'early':'complete');
-  return {...publicPerson(person),...attendanceView(record),action,earliest:record.in_at+THREE_HOURS};
+  return {...publicPerson(person),...attendanceView(record),photo:person.photo,action,earliest:record.in_at+THREE_HOURS};
 }
 
 export function makeWorker(clock=Date.now) {
@@ -139,24 +130,12 @@ export function makeWorker(clock=Date.now) {
         if (method==='POST' && path==='/api/attendance') return reply(await scan(db,await parseBody(request),now));
         if (method==='POST' && path==='/api/check') {
           const input=await parseBody(request);
-          if (typeof input.pin!=='string' || !/^\d{6}$/.test(input.pin)) problem(400,'Masukkan PIN Cek Absen enam angka.');
           if (typeof input.card!=='string' || !cardPattern.test(input.card)) problem(404,'QR tidak dikenali.');
-          const p=await db.prepare("SELECT id,name,division,pin_salt,pin_hash FROM people WHERE card=? AND status='active'").bind(input.card).first();
-          if (!p) problem(404,'QR tidak aktif atau tidak dikenali.');
-          await applyRate(db,`pin:${p.id}`,8,300_000,now);
-          if (!equal(await signPin(env.PIN_SECRET,p.pin_salt,input.pin),p.pin_hash)) problem(403,'PIN Cek Absen tidak cocok.');
-          await db.prepare('DELETE FROM limits WHERE key=?').bind(`pin:${p.id}`).run();
-          const dates=attendancePeriod(today,input);
-          if (!dates) problem(400,'Pilih bulan, tahun, dan periode yang valid.');
-          const {from,to}=dates;
-          const r=await db.batch([
-            db.prepare("SELECT photo FROM people WHERE id=? AND card=? AND pin_hash=? AND status='active'").bind(p.id,input.card,p.pin_hash),
-            db.prepare('SELECT day,in_at,out_at FROM attendance WHERE person_id=? AND day BETWEEN ? AND ? ORDER BY day').bind(p.id,from,to)
-          ]);
-          if (!r[0].results[0]) problem(409,'Name tag baru berubah. Scan ulang.');
-          const rows=r[1].results.map(attendanceView);
-          return reply({...publicPerson(p),from,to,rows,days:rows.filter(x=>x.complete).length,
-            incomplete:rows.filter(x=>!x.complete).length,photo:r[0].results[0].photo});
+          const record=await db.prepare(`SELECT p.name,a.in_at,a.out_at FROM people p
+            LEFT JOIN attendance a ON a.person_id=p.id AND a.day=?
+            WHERE p.card=? AND p.status='active'`).bind(today,input.card).first();
+          if (!record) problem(404,'QR tidak aktif atau tidak dikenali.');
+          return reply({name:record.name,day:today,inAt:record.in_at,outAt:record.out_at});
         }
         if (method==='POST' && path==='/api/admin/login') {
           const input=await parseBody(request);
@@ -198,7 +177,7 @@ export function makeWorker(clock=Date.now) {
         }
         if (method==='GET' && path==='/api/admin/state') {
           const state=await db.batch([
-            db.prepare('SELECT id,name,division,bank,status,note FROM people ORDER BY id DESC'),
+            db.prepare('SELECT id,name,division,bank,status,note,registered_at FROM people ORDER BY id DESC'),
             db.prepare('SELECT lat,lng,radius FROM office WHERE slot=1')
           ]);
           return reply({people:state[0].results.map(p=>({...p,...publicPerson(p)})),office:state[1].results[0]??null,
@@ -221,7 +200,7 @@ export function makeWorker(clock=Date.now) {
              FROM attendance a JOIN people p ON p.id=a.person_id
              WHERE a.day BETWEEN ? AND ? ORDER BY a.day DESC,p.name LIMIT 10001`).bind(from,to).all();
           if (result.results.length>10000) problem(422,'Pilih rentang yang lebih pendek.');
-          return reply({rows:result.results.map(r=>({...publicPerson(r),...attendanceView(r),id:r.id,corrected:!!r.corrected}))});
+          return reply({today,rows:result.results.map(r=>({...publicPerson(r),...attendanceView(r),id:r.id,corrected:!!r.corrected}))});
         }
         if (method==='POST' && path==='/api/admin/correction') {
           const input=await parseBody(request), date=day(input.day), reason=label(input.reason,300,'alasan koreksi');
@@ -253,14 +232,9 @@ export function makeWorker(clock=Date.now) {
           return reply({...publicPerson(person),card:person.card});
         }
         if (method==='POST' && action==='rotate') {
-          const next=await makeCard(env.PIN_SECRET);
-          const r=await db.batch([
-            db.prepare("UPDATE people SET card=?,pin_salt=?,pin_hash=? WHERE id=? AND status='active'")
-              .bind(next.card,next.salt,next.hash,id),
-            db.prepare('DELETE FROM limits WHERE key=?').bind(`pin:${id}`)
-          ]);
-          if (!r[0].meta.changes) problem(409,'Aktifkan karyawan dahulu.');
-          return reply({pin:next.code});
+          const r=await db.prepare("UPDATE people SET card=?,pin_salt=NULL,pin_hash=NULL WHERE id=? AND status='active'").bind(card(),id).run();
+          if (!r.meta.changes) problem(409,'Aktifkan karyawan dahulu.');
+          return reply({ok:true});
         }
         if (method==='POST' && action==='deactivate') {
           const r=await db.prepare("UPDATE people SET status='inactive',card=NULL,pin_hash=NULL,pin_salt=NULL,pending_key=NULL WHERE id=? AND status<>'inactive'").bind(id).run();
@@ -278,10 +252,9 @@ export function makeWorker(clock=Date.now) {
           const checkDuplicates=mode!=='return'&&input.reviewed!==true;
           const guard=`AND (?=0 OR NOT EXISTS(SELECT 1 FROM people WHERE id<>? AND (${nameMatchSql} OR ${bankMatchSql})))`;
           const guardArgs=[Number(checkDuplicates),id,name,bank];
-          const next=mode==='approve'?await makeCard(env.PIN_SECRET):null;
-          const r=await (next
-            ? db.prepare(`UPDATE people SET name=?,division=?,bank=?,note=?,status='active',card=?,pin_salt=?,pin_hash=?,pending_key=NULL WHERE id=? AND status=? ${guard}`)
-              .bind(name,div,bank,note,next.card,next.salt,next.hash,id,person.status,...guardArgs)
+          const r=await (mode==='approve'
+            ? db.prepare(`UPDATE people SET name=?,division=?,bank=?,note=?,status='active',card=?,pin_salt=NULL,pin_hash=NULL,pending_key=NULL WHERE id=? AND status=? ${guard}`)
+              .bind(name,div,bank,note,card(),id,person.status,...guardArgs)
             : db.prepare(`UPDATE people SET name=?,division=?,bank=?,note=?,status=? WHERE id=? AND status=? AND card IS ? ${guard}`)
               .bind(name,div,bank,note,mode==='return'?'returned':person.status,id,person.status,person.card,...guardArgs)
           ).run();
@@ -289,7 +262,7 @@ export function makeWorker(clock=Date.now) {
             const warning=checkDuplicates && duplicatePersonWarning(await db.prepare(duplicatePeopleSql).bind(name,bank,id).first());
             problem(409,warning||'Data baru berubah. Muat ulang daftar.');
           }
-          return reply({ok:true,pin:next?.code??null});
+          return reply({ok:true});
         }
         problem(404,'Halaman tidak ditemukan.');
       } catch (error) {

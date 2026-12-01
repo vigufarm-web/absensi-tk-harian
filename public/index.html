@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#142b22">
   <meta name="description" content="Pendaftaran dan absensi tenaga kerja harian PT VIGU FARM INDONESIA.">
-  <title>Absensi TK Harian · PT VIGU FARM INDONESIA</title>
+  <title>Absensi Karyawan · PT VIGU FARM INDONESIA</title>
+  <link rel="icon" type="image/png" href="/vigu-logo.png">
   <link rel="stylesheet" href="/vendor/leaflet.css">
   <link rel="stylesheet" href="/style.css">
   <script src="/vendor/jsQR.js" defer></script>
@@ -15,14 +16,14 @@
 <body>
   <header class="masthead">
     <div class="wrap mastrow">
-      <a href="/" class="brand"><span class="brand-mark" aria-hidden="true">V</span><span>PT VIGU FARM INDONESIA<span>Operasional kebun</span></span></a>
+      <a href="/" class="brand"><img class="brand-mark" id="brand-logo" src="/vigu-logo.png" alt="" width="44" height="44"><span>PT VIGU FARM INDONESIA<span>Operasional kebun</span></span></a>
       <a href="/admin" class="head-link" id="admin-link">Panel admin</a>
     </div>
   </header>
   <main id="public-app">
     <section class="hero">
       <div class="wrap">
-        <h1>Absensi TK Harian</h1>
+        <h1>Absensi Karyawan</h1>
         <p id="today-label" class="hero-date"></p>
       </div>
     </section>
@@ -34,7 +35,7 @@
         </a>
         <a class="quick-card" href="#cek" data-view="cek">
           <span class="menu-icon check-icon" aria-hidden="true">✓</span>
-          <strong>Cek Absen</strong><span>Lihat hari hadir dan rincian per periode.</span>
+          <strong>Cek Absen</strong><span>Lihat jam masuk dan keluar hari ini.</span>
         </a>
       </nav>
       <p class="panel task-panel status" id="connection-notice" tabindex="-1" hidden>Absensi aktif setelah penyimpanan privat terhubung.</p>
@@ -44,13 +45,6 @@
         <p id="scan-hint">Arahkan kamera ke QR pada name tag.</p>
         <div id="camera-box" class="camera" hidden><video id="camera" autoplay muted playsinline aria-label="Kamera pemindai QR"></video><div class="finder" aria-hidden="true"></div></div>
         <div class="action-row"><button type="button" id="start-scan">Buka kamera</button></div>
-        <form id="pin-form" class="form-grid" hidden>
-          <label>PIN Cek Absen<input type="password" name="pin" maxlength="6" minlength="6" pattern="[0-9]{6}" inputmode="numeric" autocomplete="off" required></label>
-          <label>Bulan<select name="month" required></select></label>
-          <label>Tahun<input name="year" type="number" min="1000" max="9999" step="1" required></label>
-          <label>Periode<select name="part"><option value="full">Sebulan penuh</option><option value="first">Tanggal 1–15</option><option value="second">Tanggal 16–akhir bulan</option></select></label>
-          <div class="wide action-row"><button type="submit">Tampilkan rekap</button></div>
-        </form>
         <p id="scan-status" class="status" role="status"></p>
         <div id="scan-result" class="result" hidden></div>
       </section>
@@ -128,6 +122,7 @@
           <label>Status<select id="report-status-filter"><option value="">Semua status</option><option value="open">Belum lengkap</option><option value="closed">Lengkap</option></select></label></div>
         <p class="muted" id="report-range"></p>
         <div id="report-metrics" class="metric-grid"></div>
+        <div id="report-matrix"></div>
         <div id="report-summary" class="table-scroll"></div>
         <div class="table-scroll" id="report-table"></div>
       </section>

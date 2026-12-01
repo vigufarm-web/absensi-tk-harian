@@ -1,4 +1,4 @@
-export { monthRange, workDate } from './period-rules.js';
+export { monthRange } from './period-rules.js';
 
 const monthName=new Intl.DateTimeFormat('id-ID',{month:'long',timeZone:'UTC'});
 

@@ -1,6 +1,5 @@
 import { cloudApi, cloudEnabled, cloudUnconfigured, supabaseEnabled, workerEnabled } from './cloud.js';
-import { attendanceColumns, attendanceStatus, downloadAttendance } from './report-export.js';
-import { periodSelection, setPeriodFields, workDate } from './period-controls.js';
+import { attendanceMatrix, durationLabel, matrixColumns, matrixStates } from './report-export.js';
 
 export const $ = id => document.getElementById(id);
 export const el = (tag, text, cls) => {
@@ -25,7 +24,7 @@ export async function api(path, payload) {
   return data;
 }
 
-export const timeWib = new Intl.DateTimeFormat('id-ID',{
+export const timeWib = new Intl.DateTimeFormat('en-GB',{
   timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
 });
 const dayWib = new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',dateStyle:'full'});
@@ -59,6 +58,36 @@ export function reportTable(columns) {
   return {table,tbody};
 }
 
+export function matrixView(report) {
+  const {days,people}=attendanceMatrix(report);
+  const section=el('section',null,'matrix-view');
+  section.append(el('h3','Matriks absensi harian'));
+  if (!people.length) {
+    section.append(el('p','Belum ada karyawan pada pilihan ini.','muted'));
+    return section;
+  }
+  const legend=el('div',null,'matrix-legend');
+  for (const [status,style] of Object.entries(matrixStates)) legend.append(el('span',style.text,'matrix-'+status));
+  const scroller=el('div',null,'table-scroll matrix-scroll');
+  scroller.tabIndex=0;
+  scroller.setAttribute('aria-label','Matriks tanggal dan jam absensi');
+  const {table,tbody}=reportTable([...matrixColumns,...days.map(d=>`${d.date}\n${d.weekday}`)]);
+  table.className='matrix-table';
+  for (const person of people) {
+    const row=el('tr');
+    row.append(el('td',person.code),el('td',person.name),el('td',durationLabel(person.minutes)));
+    for (const [i,cell] of person.cells.entries()) {
+      const td=el('td',cell.text,'matrix-'+cell.status);
+      td.setAttribute('aria-label',`${formatDay(days[i].day)}, ${matrixStates[cell.status].text}${cell.text.includes(':')?', '+cell.text.replace('\n',' sampai '):''}`);
+      row.append(td);
+    }
+    tbody.append(row);
+  }
+  scroller.append(table);
+  section.append(legend,scroller);
+  return section;
+}
+
 export function positionOnce() {
   return new Promise((resolve,reject) => {
     if (!navigator.geolocation) return reject(new Error('Browser atau alamat halaman ini tidak mendukung GPS.'));
@@ -80,11 +109,10 @@ function startPublic() {
     });
   }
 
-  const video=$('camera'), start=$('start-scan'), pin=$('pin-form'), result=$('scan-result');
-  setPeriodFields(pin,workDate(Date.now()));
+  const video=$('camera'), start=$('start-scan'), result=$('scan-result');
   const canvas=document.createElement('canvas'), context=canvas.getContext('2d',{willReadFrequently:true});
   const pattern=/^TKH1:[A-Za-z0-9_-]{32}$/;
-  let stream, timer, generation=0, view='', card=null;
+  let stream, timer, generation=0, view='';
 
   function stopCamera() {
     ++generation;
@@ -97,10 +125,7 @@ function startPublic() {
   function clearResult() { result.hidden=true; result.replaceChildren(); }
   function resetScan() {
     stopCamera();
-    card=null;
     clearResult();
-    pin.reset();
-    pin.hidden=true;
     start.hidden=false;
     start.disabled=false;
     start.textContent='Buka kamera';
@@ -112,7 +137,7 @@ function startPublic() {
     $('scan-panel').hidden=!['absensi','cek'].includes(view);
     $('scan-title').textContent=view==='cek'?'Cek Absen':'Absensi';
     $('scan-hint').textContent=view==='cek'?
-      'Scan QR name tag, lalu masukkan PIN Cek Absen.' : 'Arahkan kamera ke QR pada name tag. HP harus berada di area absensi.';
+      'Scan QR name tag untuk melihat jam masuk dan keluar hari ini.' : 'Arahkan kamera ke QR pada name tag. HP harus berada di area absensi.';
     for (const link of document.querySelectorAll('[data-view]')) {
       if (link.dataset.view===view) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
@@ -127,9 +152,29 @@ function startPublic() {
       early:`Sudah absen masuk ${clock(data.inAt)} WIB. Absen keluar mulai ${clock(data.earliest)} WIB.`,
       out:`Keluar ${clock(data.outAt)} WIB tercatat.`,
       complete:`Sudah absen masuk ${clock(data.inAt)} dan keluar ${clock(data.outAt)} WIB.` };
-    result.append(el('span',`${data.code} · ${data.division}`,'eyebrow'),
-      el('h3',data.name),el('p',messages[data.action]),
+    const header=el('div',null,'scan-person'), info=el('div');
+    if (data.photo) {
+      const photo=el('img',null,'portrait');
+      photo.src=data.photo;
+      photo.alt='Foto '+data.name;
+      header.append(photo);
+    }
+    info.append(el('span',`${data.code} · ${data.division}`,'eyebrow'),el('h3',data.name));
+    header.append(info);
+    result.append(header,el('p',messages[data.action]),
       button('Scan berikutnya',()=>{resetScan();openCamera();}));
+    result.hidden=false;
+  }
+  function showToday(data) {
+    const progress=data.inAt==null?'Belum absen masuk hari ini.':data.outAt==null?'Sudah absen masuk. Jam keluar belum tercatat.':'Absen masuk dan keluar sudah tercatat.';
+    const times=el('dl',null,'today-times');
+    for (const [label,value] of [['Jam masuk',data.inAt],['Jam keluar',data.outAt]]) {
+      const entry=el('div');
+      entry.append(el('dt',label),el('dd',value==null?'—':clock(value)+' WIB'));
+      times.append(entry);
+    }
+    result.append(el('span',formatDay(data.day),'eyebrow'),el('h3',data.name),el('p',progress),times,
+      button('Scan berikutnya',()=>{resetScan();openCamera();},'outline'));
     result.hidden=false;
   }
   async function processScan(value) {
@@ -137,13 +182,15 @@ function startPublic() {
     const active=generation;
     start.hidden=true;
     status('scan-status','');
-    if (view==='cek') {
-      card=value;
-      pin.hidden=false;
-      pin.elements.pin.focus();
-      return;
-    }
     try {
+      if (view==='cek') {
+        status('scan-status','Memeriksa absen hari ini…');
+        const data=await api('/api/check',{card:value});
+        if (active!==generation) return;
+        status('scan-status','');
+        showToday(data);
+        return;
+      }
       status('scan-status','Memeriksa lokasi GPS…');
       const position=await positionOnce();
       if (active!==generation) return;
@@ -170,7 +217,7 @@ function startPublic() {
       const pixels=context.getImageData(0,0,canvas.width,canvas.height);
       const qr=window.jsQR(pixels.data,pixels.width,pixels.height,{inversionAttempts:'dontInvert'})?.data;
       if (qr && pattern.test(qr)) { processScan(qr); return; }
-      if (qr) status('scan-status','QR ini bukan name tag Absensi TK Harian.',true);
+      if (qr) status('scan-status','Pindai QR pada name tag Absensi Karyawan.',true);
     }
     timer=setTimeout(()=>frame(active),140);
   }
@@ -198,64 +245,6 @@ function startPublic() {
       status('scan-status','Kamera belum terbuka. Izinkan kamera di browser, lalu tekan Buka kamera.',true);
     }
   }
-  pin.addEventListener('submit',async event=>{
-    event.preventDefault();
-    const active=generation, selected=card, submit=event.submitter;
-    submit.disabled=true;
-    status('scan-status','Membuka rekap…');
-    try {
-      const r=await api('/api/check',{card:selected,pin:pin.elements.pin.value,...periodSelection(pin)});
-      if (active!==generation) return;
-      clearResult();
-      const head=el('div',null,'result-head');
-      if (r.photo) {
-        const photo=el('img',null,'portrait');
-        photo.src=r.photo;
-        photo.alt='Foto profil';
-        head.append(photo);
-      }
-      const info=el('div');
-      info.append(el('span',`${r.code} · ${r.division}`,'eyebrow'),el('h3',r.name),
-        el('p',`Periode ${formatDay(r.from)} – ${formatDay(r.to)}`));
-      head.append(info);
-      const totals=el('div',null,'metric-grid');
-      for (const [n,label] of [[r.rows.length,'Hari tercatat masuk'],[r.days,'Hari lengkap'],[r.incomplete,'Belum lengkap']]) {
-        const metric=el('div',null,'metric');
-        metric.append(el('strong',n),el('span',label));
-        totals.append(metric);
-      }
-      const records=el('div',null,'records table-scroll');
-      if (r.rows.length) {
-        const {table,tbody}=reportTable(attendanceColumns);
-        for (const row of r.rows) {
-          const tr=el('tr');
-          tr.append(...[formatDay(row.day),clock(row.inAt),clock(row.outAt),attendanceStatus(row)].map(value=>el('td',value)));
-          tbody.append(tr);
-        }
-        records.append(table);
-      } else records.append(el('p','Belum ada absensi pada periode ini.','muted'));
-      const actions=el('div',null,'action-row');
-      const person={code:r.code,name:r.name,division:r.division};
-      for (const [label,format] of [['Unduh Excel','xlsx'],['Unduh PDF','pdf']]) {
-        actions.append(button(label,async event=>{
-          const control=event.currentTarget;
-          control.disabled=true;
-          try { await downloadAttendance(format,{person,from:r.from,to:r.to,rows:r.rows.map(row=>({...row,...person}))}); }
-          catch(error) { if (active===generation) status('scan-status',error.message,true); }
-          finally { control.disabled=false; }
-        },'outline'));
-      }
-      actions.append(button('Tutup hasil',resetScan,'outline'));
-      result.append(head,totals,records,actions);
-      result.hidden=false;
-      pin.reset();
-      pin.hidden=true;
-      card=null;
-      status('scan-status','');
-    } catch(error) {
-      if (active===generation) status('scan-status',error.message,true);
-    } finally { submit.disabled=false; }
-  });
   start.addEventListener('click',openCamera);
   window.addEventListener('hashchange',route);
   window.addEventListener('pagehide',resetScan);

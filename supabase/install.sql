@@ -52,10 +52,6 @@ create or replace function absensi_tkh.card()
 returns text language sql volatile set search_path='' as
 $$ select 'TKH1:' || translate(encode(extensions.gen_random_bytes(24),'base64'),'+/','-_') $$;
 
-create or replace function absensi_tkh.pin()
-returns text language sql volatile set search_path='' as
-$$ select lpad((('x' || encode(extensions.gen_random_bytes(4),'hex'))::bit(32)::bigint % 1000000)::text,6,'0') $$;
-
 create or replace function absensi_tkh.take_limit(limit_key text, cap integer, span interval, moment timestamptz)
 returns boolean language plpgsql set search_path='' as $$
 declare used integer;
@@ -75,8 +71,6 @@ declare
   moment timestamptz := clock_timestamp();
   work_day date := (moment at time zone 'Asia/Jakarta')::date;
   from_day date; to_day date; anchor date;
-  report_month text := payload->>'month';
-  report_part text := payload->>'part';
   duplicate_warning text;
   divisions text[] := array['Pisang','Padi','Infra','GIS','Kantor & Gudang','Keamanan','Lainnya'];
   person absensi_tkh.people%rowtype;
@@ -90,7 +84,6 @@ declare
   photo_arg text := payload->>'photo';
   card_arg text := payload->>'card';
   mode_arg text := payload->>'mode';
-  pin_arg text;
   next_action text;
   actor_id uuid := auth.uid();
   rows_result jsonb;
@@ -112,15 +105,9 @@ begin
     if person.id is null then return absensi_tkh.fail(404,'QR tidak aktif atau tidak dikenali.'); end if;
 
     if operation='check' then
-      pin_arg := payload->>'pin';
-      if pin_arg is null or pin_arg !~ '^\d{6}$' then return absensi_tkh.fail(400,'Masukkan PIN enam angka.'); end if;
-      if not absensi_tkh.take_limit('pin:'||person.id,8,interval '5 min',moment) then
-        return absensi_tkh.fail(429,'Terlalu banyak percobaan PIN. Coba lagi nanti.');
-      end if;
-      if extensions.crypt(pin_arg,person.pin_hash) is distinct from person.pin_hash then
-        return absensi_tkh.fail(403,'PIN Cek Absen tidak cocok.');
-      end if;
-      delete from absensi_tkh.limits where key='pin:'||person.id;
+      select * into attendance_row from absensi_tkh.attendance where person_id=person.id and day=work_day;
+      return jsonb_build_object('name',person.name,'day',work_day,'inAt',absensi_tkh.millis(attendance_row.in_at),
+        'outAt',absensi_tkh.millis(attendance_row.out_at));
     else
       select * into office_row from absensi_tkh.office where slot;
       if office_row.slot is null then return absensi_tkh.fail(422,'Area absensi belum ditetapkan admin.'); end if;
@@ -153,7 +140,7 @@ begin
           returning * into attendance_row;
         next_action := 'out';
       end if;
-      return jsonb_build_object('name',person.name,'division',person.division,'code',absensi_tkh.code(person.id),
+      return jsonb_build_object('name',person.name,'division',person.division,'code',absensi_tkh.code(person.id),'photo',person.photo,
         'day',work_day,'action',next_action,'inAt',absensi_tkh.millis(attendance_row.in_at),
         'outAt',absensi_tkh.millis(attendance_row.out_at),'earliest',absensi_tkh.millis(attendance_row.in_at+interval '3 hour'));
     end if;
@@ -183,43 +170,12 @@ begin
     return jsonb_build_object('id',person_id_arg,'registration',replace(absensi_tkh.code(person_id_arg),'VIG-','DFT-'),'status','pending');
   end if;
 
-  if operation in ('state','check') then
-    anchor := date_trunc('month',work_day)::date;
-    if operation='check' and (payload ? 'month' or payload ? 'part') then
-      if report_month is null or report_month !~ '^[1-9][0-9]{3}-(0[1-9]|1[0-2])$' or
-        report_part is null or report_part not in ('full','first','second') then
-        return absensi_tkh.fail(400,'Pilih bulan, tahun, dan periode yang valid.');
-      end if;
-      anchor := (report_month||'-01')::date;
-      from_day := case when report_part='second' then anchor+15 else anchor end;
-      to_day := case when report_part='first' then anchor+14 else (anchor+interval '1 month')::date-1 end;
-    elsif operation='check' and payload->'monthly'='true'::jsonb then
-      if payload->'previous'='true'::jsonb then anchor := (anchor-interval '1 month')::date; end if;
-      from_day := anchor;
-      to_day := (anchor+interval '1 month')::date-1;
-    else
-      if operation='check' and payload->'previous'='true'::jsonb then
-        work_day := case when extract(day from work_day)>15 then anchor else anchor-1 end;
-        anchor := date_trunc('month',work_day)::date;
-      end if;
-      from_day := case when extract(day from work_day)<=15 then anchor else anchor+15 end;
-      to_day := case when from_day=anchor then anchor+14 else (anchor+interval '1 month')::date-1 end;
-    end if;
-  end if;
-
-  if operation='check' then
-    select coalesce(jsonb_agg(jsonb_build_object('day',day,'inAt',absensi_tkh.millis(in_at),
-      'outAt',absensi_tkh.millis(out_at),'complete',out_at is not null) order by day),'[]'::jsonb),
-      count(*) filter(where out_at is not null),count(*) filter(where out_at is null)
-      into rows_result,person_id_arg,radius_arg
-      from absensi_tkh.attendance where person_id=person.id and day between from_day and to_day;
-    return jsonb_build_object('name',person.name,'division',person.division,'code',absensi_tkh.code(person.id),
-      'from',from_day,'to',to_day,'days',person_id_arg,'incomplete',radius_arg,'rows',rows_result,'photo',person.photo);
-  end if;
-
   if operation='state' then
+    anchor := date_trunc('month',work_day)::date;
+    from_day := case when extract(day from work_day)<=15 then anchor else anchor+15 end;
+    to_day := case when from_day=anchor then anchor+14 else (anchor+interval '1 month')::date-1 end;
     select coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'division',division,'bank',bank,'status',status,
-      'note',note,'code',absensi_tkh.code(id)) order by id desc),'[]'::jsonb) into rows_result from absensi_tkh.people;
+      'note',note,'registered_at',absensi_tkh.millis(registered_at),'code',absensi_tkh.code(id)) order by id desc),'[]'::jsonb) into rows_result from absensi_tkh.people;
     select * into office_row from absensi_tkh.office where slot;
     return jsonb_build_object('people',rows_result,'today',work_day,'divisions',divisions,
       'office',case when office_row.slot is not null then to_jsonb(office_row)-'slot' else null end,
@@ -250,7 +206,7 @@ begin
       where a.day between from_day and to_day order by a.day desc,p.name,p.id limit 20001
     ) report_rows;
     if jsonb_array_length(rows_result)>20000 then return absensi_tkh.fail(422,'Pilih rentang yang lebih pendek.'); end if;
-    return jsonb_build_object('rows',rows_result);
+    return jsonb_build_object('rows',rows_result,'today',work_day);
   end if;
 
   person_id_arg := (payload->>'id')::bigint;
@@ -266,11 +222,9 @@ begin
     return jsonb_build_object('ok',true);
   elsif operation='rotate' then
     if person.status<>'active' then return absensi_tkh.fail(409,'Aktifkan karyawan dahulu.'); end if;
-    pin_arg := absensi_tkh.pin();
-    update absensi_tkh.people set card=absensi_tkh.card(),pin_hash=extensions.crypt(pin_arg,extensions.gen_salt('bf',8))
+    update absensi_tkh.people set card=absensi_tkh.card(),pin_hash=null
       where id=person.id;
-    delete from absensi_tkh.limits where key='pin:'||person.id;
-    return jsonb_build_object('pin',pin_arg);
+    return jsonb_build_object('ok',true);
   elsif operation='person_edit' then
     if mode_arg is null or mode_arg not in ('save','approve','return') or
       coalesce(length(person_name),0) not between 1 and 100 or not coalesce(division_arg=any(divisions),false) then
@@ -293,14 +247,13 @@ begin
       end if;
     end if;
     if mode_arg='approve' then
-      pin_arg := absensi_tkh.pin();
       update absensi_tkh.people set name=person_name,division=division_arg,bank=bank_arg,note=note_arg,status='active',
-        card=absensi_tkh.card(),pin_hash=extensions.crypt(pin_arg,extensions.gen_salt('bf',8)) where id=person.id;
+        card=absensi_tkh.card(),pin_hash=null where id=person.id;
     else
       update absensi_tkh.people set name=person_name,division=division_arg,bank=bank_arg,note=note_arg,
         status=case when mode_arg='return' then 'returned' else person.status end where id=person.id;
     end if;
-    return jsonb_build_object('ok',true,'pin',pin_arg);
+    return jsonb_build_object('ok',true);
   elsif operation='correction' then
     from_day := (payload->>'day')::date;
     if from_day is null or coalesce(payload->>'time','') !~ '^([01]\d|2[0-3]):[0-5]\d$' or

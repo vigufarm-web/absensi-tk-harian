@@ -1,4 +1,4 @@
-# Absensi TK Harian · VIGU Farm
+# Absensi Karyawan · VIGU Farm
 
 Aplikasi pendaftaran dan absensi tenaga kerja harian. Karyawan memakai QR pada name tag. HP yang sama bisa dipakai bergantian.
 
@@ -14,16 +14,16 @@ Butuh Node.js 24 atau lebih baru.
 ## Alur kerja
 
 1. Admin masuk ke panel **Karyawan → Daftar karyawan**, isi nama dan divisi, lalu ambil foto dari kamera HP atau pilih foto dari perangkat. Aplikasi otomatis memperkecil foto menjadi JPEG sebelum mengunggahnya.
-2. Setelah menyimpan pendaftaran, periksa data dan isi nomor rekening. **Setujui dan buat QR** membuka name tag berisi nama perusahaan, foto, nama karyawan, dan QR. Klik **Cetak name tag**. Sampaikan PIN Cek Absen secara pribadi. Gunakan **Ganti QR dan PIN** jika kartu perlu diganti. Riwayat absensi tetap tercatat pada kode karyawan yang sama.
+2. Setelah menyimpan pendaftaran, periksa data dan isi nomor rekening. **Setujui dan buat QR** membuka name tag potret 54 × 86 mm untuk tali leher. Kartu berisi logo, nama perusahaan, foto, nama karyawan, dan QR. Klik **Cetak name tag**. Gunakan **Ganti QR** jika kartu perlu diganti. Riwayat absensi tetap tercatat pada kode karyawan yang sama.
 3. Dari lokasi kantor, buka **Area absensi** dan klik **Simpan dari GPS**. Aplikasi menyimpan pusat berdasarkan posisi perangkat. Geser lingkaran lewat pengatur radius atau isi jaraknya dalam meter, lalu pilih **Simpan area**. Pusat juga bisa dipilih dengan klik peta.
-4. Karyawan buka **Absensi** dan scan QR. Jam pertama adalah masuk. Sebelum tiga jam, pemindaian ulang menampilkan waktu masuk. Tepat tiga jam atau lebih, pemindaian berikutnya mencatat keluar. Hari mengikuti WIB. Satu hari hanya punya satu pasangan masuk dan keluar.
-5. Karyawan buka **Cek Absen**, scan name tag, lalu isi PIN. Pilih bulan, tahun, dan periode 1–15, 16–akhir bulan, atau sebulan penuh. Rekap menampilkan foto, jumlah hari masuk, dan tabel jam masuk serta keluar. Unduh hasil sebagai Excel (.xlsx) atau PDF.
-6. Di menu **Rekap**, admin dapat memilih periode atau rentang tanggal serta menyaring karyawan, divisi, dan status. File Excel dan PDF memuat ringkasan dan rincian harian sesuai filter. Untuk absensi belum lengkap, masukkan jam keluar dan alasan jika ada bukti.
+4. Karyawan buka **Absensi** dan scan QR di area absensi. Hasil scan menampilkan foto, nama, dan jam yang tercatat. Jam pertama adalah masuk. Sebelum tiga jam, pemindaian ulang menampilkan waktu masuk. Tepat tiga jam atau lebih, pemindaian berikutnya mencatat keluar. Hari mengikuti WIB. Satu hari hanya punya satu pasangan masuk dan keluar.
+5. Karyawan buka **Cek Absen** lalu scan name tag untuk melihat status dan jam masuk serta keluar pada hari berjalan menurut WIB.
+6. Di menu **Rekap**, admin dapat memilih periode atau rentang tanggal serta menyaring karyawan, divisi, dan status. Matriks harian memakai merah untuk nol absen, kuning untuk satu kali absen, dan hijau untuk jam masuk serta keluar. Tanggal mendatang dan sebelum karyawan terdaftar tampil netral. File Excel dan PDF memuat matriks, ringkasan, dan rincian. Durasi dan total jam memakai format jam:menit dari catatan lengkap, tanpa pengurangan istirahat. Untuk absensi belum lengkap, masukkan jam keluar dan alasan jika ada bukti.
 7. Saat verifikasi, nama lengkap atau nomor rekening yang cocok memunculkan peringatan. Setelah memeriksa data, admin dapat mengonfirmasi kecocokan dan melanjutkan. **Hapus karyawan** memindahkan data ke arsip, membatalkan QR, dan menyimpan riwayat absensi.
 
 ## Publikasi GitHub Pages
 
-Tautan karyawan adalah [Absensi TK Harian](https://vigufarm-web.github.io/absensi-tk-harian/). Panel admin ada di [halaman admin](https://vigufarm-web.github.io/absensi-tk-harian/admin/). GitHub Pages menyajikan tampilan. Worker Cloudflare dan database D1 khusus Absensi menyimpan data dan memeriksa izin. Halaman tetap dalam mode pratinjau hingga koneksi disetel.
+Tautan karyawan adalah [Absensi Karyawan](https://vigufarm-web.github.io/absensi-tk-harian/). Panel admin ada di [halaman admin](https://vigufarm-web.github.io/absensi-tk-harian/admin/). GitHub Pages menyajikan tampilan. Worker Cloudflare dan database D1 khusus Absensi menyimpan data dan memeriksa izin. Halaman tetap dalam mode pratinjau hingga koneksi disetel.
 
 ### Cloudflare D1 Free
 
@@ -31,7 +31,7 @@ Tautan karyawan adalah [Absensi TK Harian](https://vigufarm-web.github.io/absens
 2. Salin UUID database dari hasil Wrangler. Jalankan `node scripts/configure-d1.mjs UUID_DATABASE`.
 3. Jalankan `npx wrangler@4 d1 migrations apply ABSENSI_DB --remote --config cloudflare/wrangler.local.json`.
 4. Aktifkan subdomain Workers gratis di Cloudflare jika diminta. Terbitkan Worker dengan `npx wrangler@4 deploy --config cloudflare/wrangler.local.json`. API menolak permintaan operasional sampai rahasia Worker disetel.
-5. Di **Settings → Variables and Secrets** pada Worker, tambahkan `ADMIN_PASSWORD` (kata sandi minimal 12 karakter untuk akun `OJORA`) dan `PIN_SECRET` (nilai acak rahasia, minimal 32 karakter). Pilih jenis **Secret**. Jangan taruh di GitHub. Jangan mengganti `PIN_SECRET` rutin karena PIN lama akan ikut berhenti berlaku.
+5. Di **Settings → Variables and Secrets** pada Worker, tambahkan `ADMIN_PASSWORD` (kata sandi minimal 12 karakter untuk akun `OJORA`) dan `PIN_SECRET` (nilai acak rahasia minimal 32 karakter untuk pembatasan percobaan). Pilih jenis **Secret**. Simpan kedua nilai di Cloudflare.
 6. Uji `/api/public` pada URL Worker. Tambah variabel GitHub Actions `CLOUDFLARE_API_URL` dengan origin Worker. Jalankan workflow **Terbitkan GitHub Pages**. Masuk ke panel admin untuk menentukan area absensi.
 
 Satu aplikasi memakai satu D1 khusus. Batas penyimpanan dan baca/tulis mengikuti paket Free. Gunakan foto profil terkompresi, satu per pendaftaran. Akses admin hanya aktif di tab yang digunakan untuk masuk.
@@ -72,7 +72,7 @@ Sebelum membagikan link, uji Android dan iPhone dengan name tag hasil cetak. Cob
 
 ## Privasi dan batas
 
-- Nomor rekening tidak masuk QR, name tag, atau hasil scan. Foto dan rekap dibuka melalui PIN atau sesi admin. Kata sandi disimpan di pengaturan server. PIN awal hanya tampil saat aktivasi atau penggantian kartu.
-- QR yang difoto bisa dipakai orang lain dari area kantor selama aktif. GPS web membaca posisi perangkat dan bukan bukti identitas. Jika QR tersebar, admin dapat mengganti QR dan PIN dengan tetap mempertahankan kode karyawan.
+- Nomor rekening disimpan di panel admin. Foto muncul setelah pemindaian absensi diterima di area kantor. Cek Absen hanya mengembalikan nama, tanggal dan jam hari berjalan.
+- QR yang difoto bisa dipakai orang lain dari area kantor selama aktif. GPS web membaca posisi perangkat. Jika QR tersebar, admin dapat mengganti QR dengan tetap mempertahankan kode karyawan.
 - Akses kamera dan GPS memerlukan HTTPS di HP. Browser dapat menolak posisi dekat batas atau saat akurasi rendah. Jam server dipakai untuk mencatat waktu dan batas tiga jam.
 - Sistem mencatat satu giliran per tanggal WIB. Penghitungan upah, nilai HK, dan sinkronisasi Payroll belum ditambahkan.

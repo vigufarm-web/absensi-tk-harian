@@ -1,12 +1,12 @@
 import { createServer } from 'node:http';
-import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import QRCode from 'qrcode';
-import { attendancePeriod, duplicatePeopleSql, duplicatePersonWarning, locationStatus, nextScan, periodFor, THREE_HOURS, validPoint, workDate } from './cloudflare/rules.mjs';
+import { duplicatePeopleSql, duplicatePersonWarning, locationStatus, nextScan, periodFor, THREE_HOURS, validPoint, workDate } from './cloudflare/rules.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const divisionNames = ['Pisang', 'Padi', 'Infra', 'GIS', 'Kantor & Gudang', 'Keamanan', 'Lainnya'];
@@ -16,10 +16,7 @@ const same = (a, b) => timingSafeEqual(sha(a), sha(b));
 const newToken = () => randomBytes(24).toString('base64url');
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const cardPattern = /^TKH1:[A-Za-z0-9_-]{32}$/;
-const pinPattern = /^\d{6}$/;
 const photoPrefix = 'data:image/jpeg;base64,';
-const makePin = () => String(randomInt(0, 1_000_000)).padStart(6, '0');
-const pinHash = (pin, salt) => scryptSync(pin, salt, 32).toString('hex');
 const csvCell = value => {
   const text = String(value ?? '');
   const safe = /^[\s\u0000-\u001f]*[=+\-@]/.test(text) ? "'" + text : text;
@@ -105,9 +102,10 @@ const schema = `
 `;
 
 const typeByExt = { html:'text/html; charset=utf-8', css:'text/css; charset=utf-8',
-  js:'text/javascript; charset=utf-8', png:'image/png', svg:'image/svg+xml' };
+  js:'text/javascript; charset=utf-8', mjs:'text/javascript; charset=utf-8', png:'image/png', svg:'image/svg+xml' };
 const staticFiles = new Map([
   ['/', 'public/index.html'], ['/admin', 'public/index.html'],
+  ['/vigu-logo.png','public/vigu-logo.png'],
   ['/style.css', 'public/style.css'], ['/app.js', 'public/app.js'], ['/admin.js', 'public/admin.js'],
   ['/cloud.js', 'public/cloud.js'], ['/cloud-config.js', 'public/cloud-config.js'],
   ['/period-controls.js','public/period-controls.js'], ['/period-rules.js','cloudflare/rules.mjs'],
@@ -125,7 +123,6 @@ const staticFiles = new Map([
 
 const publicPerson = p => ({ name:p.name, division:p.division, code: `VIG-${String(p.id).padStart(6,'0')}` });
 const rowView = r => ({ day:r.day, inAt:r.in_at, outAt:r.out_at, complete:r.out_at != null });
-const jpegUrl = buf => photoPrefix + Buffer.from(buf).toString('base64');
 
 export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
   if (typeof adminPassword !== 'string' || adminPassword.length < 12)
@@ -148,7 +145,7 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
   };
   const userForCard = value => {
     const p = typeof value === 'string' && cardPattern.test(value) &&
-      db.prepare("SELECT id,name,division,card,pin_salt,pin_hash FROM people WHERE card=? AND status='active'").get(value);
+      db.prepare("SELECT id,name,division,card FROM people WHERE card=? AND status='active'").get(value);
     if (!p) problem(404, 'QR tidak aktif atau tidak dikenali. Periksa name tag.');
     return p;
   };
@@ -178,7 +175,8 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
       const action = nextScan(row && rowView(row),time);
       if (action === 'in') db.prepare('INSERT INTO attendance(person_id,day,in_at) VALUES(?,?,?)').run(person.id,day,time);
       if (action === 'out') db.prepare('UPDATE attendance SET out_at=? WHERE person_id=? AND day=?').run(time,person.id,day);
-      return { ...publicPerson(person), day, action, inAt:row?.in_at ?? time,
+      const {photo}=db.prepare('SELECT photo FROM people WHERE id=?').get(person.id);
+      return { ...publicPerson(person), photo:photoPrefix+Buffer.from(photo).toString('base64'), day, action, inAt:row?.in_at ?? time,
         outAt:action === 'out' ? time : row?.out_at, earliest:(row?.in_at ?? time) + THREE_HOURS };
     });
   }
@@ -225,18 +223,9 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
         enforceLimit(`check:${ip}`,150,60_000);
         const input = await body(req);
         const p = userForCard(input.card);
-        if (typeof input.pin !== 'string' || !pinPattern.test(input.pin)) problem(400,'Masukkan PIN Cek Absen enam angka.');
-        enforceLimit(`pin:${p.id}`,8,300_000);
-        if (!same(pinHash(input.pin,p.pin_salt),p.pin_hash)) problem(403,'PIN Cek Absen tidak cocok.');
-        limit.delete(`pin:${p.id}`);
-        const dates=attendancePeriod(workDate(now()),input);
-        if (!dates) problem(400,'Pilih bulan, tahun, dan periode yang valid.');
-        const {from,to}=dates;
-        const rows = db.prepare('SELECT day,in_at,out_at FROM attendance WHERE person_id=? AND day BETWEEN ? AND ? ORDER BY day')
-          .all(p.id,from,to).map(rowView);
-        const photo = db.prepare('SELECT photo FROM people WHERE id=?').get(p.id).photo;
-        return json(res,200,{ ...publicPerson(p), from,to, rows, photo:jpegUrl(photo),
-          days:rows.filter(r=>r.complete).length, incomplete:rows.filter(r=>!r.complete).length });
+        const today=workDate(now());
+        const row=db.prepare('SELECT in_at,out_at FROM attendance WHERE person_id=? AND day=?').get(p.id,today);
+        return json(res,200,{name:p.name,day:today,inAt:row?.in_at??null,outAt:row?.out_at??null});
       }
       if (method === 'POST' && path === '/api/admin/login') {
         enforceLimit(`login:${ip}`,12,300_000);
@@ -309,9 +298,8 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
         if (method === 'POST' && action === 'rotate') {
           await body(req);
           if (person.status !== 'active') problem(409,'Aktifkan karyawan dahulu.');
-          const pin = makePin(), salt = newToken(), card = 'TKH1:' + newToken();
-          db.prepare('UPDATE people SET card=?,pin_salt=?,pin_hash=? WHERE id=?').run(card,salt,pinHash(pin,salt),id);
-          return json(res,200,{ pin });
+          db.prepare('UPDATE people SET card=?,pin_salt=NULL,pin_hash=NULL WHERE id=?').run('TKH1:'+newToken(),id);
+          return json(res,200,{ok:true});
         }
         if (method === 'POST' && action === 'edit') {
           const input = await body(req);
@@ -320,7 +308,7 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
           if ((input.mode === 'approve' || person.status === 'active' || bank) && !/^\d{5,30}$/.test(bank))
             problem(400,'Isi nomor rekening dengan 5–30 angka.');
           const note = String(input.note ?? '').trim().slice(0,300);
-          const pin = tx(() => {
+          tx(() => {
             if (!['approve','return','save'].includes(input.mode)) problem(400,'Tindakan tidak valid.');
             const current = getPerson(id);
             if (input.mode === 'return' && (current.status === 'active' || !note))
@@ -331,16 +319,14 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
               if (warning) problem(409,warning);
             }
             if (input.mode === 'approve') {
-              const newPin=makePin(), salt=newToken();
-              db.prepare("UPDATE people SET name=?,division=?,bank=?,note=?,status='active',card=?,pin_salt=?,pin_hash=? WHERE id=?")
-                .run(name,division,bank,note,'TKH1:'+newToken(),salt,pinHash(newPin,salt),id);
-              return newPin;
+              db.prepare("UPDATE people SET name=?,division=?,bank=?,note=?,status='active',card=?,pin_salt=NULL,pin_hash=NULL WHERE id=?")
+                .run(name,division,bank,note,'TKH1:'+newToken(),id);
+              return;
             }
             db.prepare('UPDATE people SET name=?,division=?,bank=?,note=?,status=? WHERE id=?')
               .run(name,division,bank,note,input.mode === 'return' ? 'returned' : current.status,id);
-            return null;
           });
-          return json(res,200,{ ok:true,pin });
+          return json(res,200,{ok:true});
         }
       }
       if (method === 'GET' && ['/api/admin/report','/api/admin/attendance.csv'].includes(path)) {

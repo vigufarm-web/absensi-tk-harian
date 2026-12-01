@@ -13,12 +13,6 @@ export function monthRange(month, part) {
   return {from:month+(part==='second'?'-16':'-01'),to:month+'-'+(part==='first'?15:last)};
 }
 
-export function attendancePeriod(today,input) {
-  return input.month!==undefined || input.part!==undefined
-    ? monthRange(input.month,input.part)
-    : periodFor(today,input.previous===true,input.monthly===true);
-}
-
 export const nameMatchSql='lower(trim(name))=lower(?)';
 export const bankMatchSql="replace(replace(trim(bank),' ',''),'-','')=nullif(?,'')";
 export const duplicatePeopleSql=`SELECT max(${nameMatchSql}) AS sameName, max(${bankMatchSql}) AS sameBank

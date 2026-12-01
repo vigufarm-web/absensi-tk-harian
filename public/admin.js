@@ -1,6 +1,7 @@
-import { $,api,button,clock,el,formatDay,positionOnce,reportTable,status } from './app.js';
+import { $,api,button,clock,el,formatDay,matrixView,positionOnce,reportTable,status } from './app.js';
 import { cloudEnabled, supabaseEnabled, workerEnabled } from './cloud.js';
-import { attendanceColumns, attendanceStatus, downloadAttendance, summarizeAttendance, summaryCells, summaryColumns } from './report-export.js';
+import { attendanceColumns, attendanceStatus, downloadAttendance, durationLabel, summarizeAttendance, summaryCells,
+  summaryColumns, totalMinutes, workMinutes } from './report-export.js';
 import { monthRange, periodSelection, setPeriodFields } from './period-controls.js';
 import { duplicatePersonWarning } from './period-rules.js';
 
@@ -279,13 +280,13 @@ export async function startAdmin() {
     form.append(field('Nama lengkap',name),field('Divisi',division),field('Nomor rekening',bank),
       field('Catatan verifikasi',note),duplicateStatus,reviewLabel,feedback,actions);
     if (p.status==='active') {
-      actions.append(button('Ganti QR dan PIN',async event=>{
-        if (!confirm('QR dan PIN lama akan berhenti berlaku. Buat pengganti sekarang?')) return;
+      actions.append(button('Ganti QR',async event=>{
+        if (!confirm('QR lama akan berhenti berlaku. Buat pengganti sekarang?')) return;
         event.currentTarget.disabled=true;
         try {
-          const answer=await api(`/api/admin/person/${p.id}/rotate`,{});
+          await api(`/api/admin/person/${p.id}/rotate`,{});
           personDialog.close();
-          await showTag(p.id,answer.pin);
+          await showTag(p.id,true);
         } catch(error) { alert(error.message,true); if(personDialog.open) feedback.textContent=error.message; }
         finally { const b=actions.querySelector('button:disabled'); if(b) b.disabled=false; }
       },'outline'));
@@ -317,12 +318,12 @@ export async function startAdmin() {
       feedback.textContent='Menyimpan…';
       feedback.classList.remove('error');
       try {
-        const response=await api(`/api/admin/person/${p.id}/edit`,{name:name.value,division:division.value,
+        await api(`/api/admin/person/${p.id}/edit`,{name:name.value,division:division.value,
           bank:bank.value,note:note.value,reviewed:reviewed.checked,mode});
         personDialog.close();
         if (mode==='approve') {
           $('people-filter').value='active';
-          await showTag(p.id,response.pin);
+          await showTag(p.id,true);
         }
         await load();
         alert(mode==='approve'?'Karyawan aktif. Name tag siap dicetak.':'Data karyawan tersimpan.');
@@ -337,7 +338,7 @@ export async function startAdmin() {
     personDialog.showModal();
   }
 
-  async function showTag(id,pinCode) {
+  async function showTag(id,issued=false) {
     const path=`/api/admin/person/${id}`;
     const host=$('tag-content');
     const title=el('div',null,'section-head print-hide');
@@ -345,17 +346,12 @@ export async function startAdmin() {
     host.replaceChildren(title);
     const preview=el('div');
     host.append(preview);
-    if (pinCode) {
-      const line=el('div',null,'pin-slip print-hide');
-      line.append(el('span','PIN awal Cek Absen'),el('strong',pinCode),el('p','Sampaikan PIN secara pribadi. PIN tidak ikut tercetak.'));
-      host.append(line);
-    }
     const controls=el('div',null,'action-row print-hide');
     const print=button('Cetak name tag',()=>window.print());
     print.disabled=true;
     const printStatus=el('p',null,'status print-hide');
     printStatus.setAttribute('role','status');
-    const retry=button('Muat ulang kartu',()=>showTag(id,pinCode),'outline');
+    const retry=button('Muat ulang kartu',()=>showTag(id,issued),'outline');
     retry.hidden=true;
     controls.append(print,retry);
     host.append(printStatus,controls);
@@ -366,22 +362,32 @@ export async function startAdmin() {
       if (!preview.isConnected) return;
       const tag=el('article',null,'nametag'), mark=el('div',null,'tag-info'), identity=el('div',null,'tag-identity');
       const portrait=el('img',null,'tag-photo'), img=el('img',null,'tag-qr');
-      mark.append(el('h2',r.name),el('p',r.division),el('strong',r.code));
+      const heading=el('h2',r.name,r.name.length>54?'tag-name-long':r.name.length>29?'tag-name-medium':undefined);
+      mark.append(heading,el('p',r.division));
       portrait.alt='Foto '+r.name;
       img.src=r.qr;
       img.alt='QR name tag '+r.code;
       identity.append(portrait,mark);
-      tag.append(el('p','PT VIGU FARM INDONESIA','eyebrow tag-company'),identity,img);
+      const banner=el('header',null,'tag-header'), slot=el('span',null,'lanyard-slot');
+      slot.setAttribute('aria-hidden','true');
+      const brand=el('div',null,'tag-brand'), logo=el('img',null,'tag-logo');
+      logo.src=$('brand-logo').src;
+      logo.alt='';
+      brand.append(logo,el('p','PT VIGU FARM INDONESIA','tag-company'));
+      banner.append(slot,brand);
+      const qrWrap=el('div',null,'tag-credential');
+      qrWrap.append(img,el('strong',r.code,'tag-code'));
+      tag.append(banner,identity,qrWrap);
       preview.append(tag);
       const photoData=cloudEnabled?await api(path+'/photo'):null;
       portrait.src=photoData?.photo ?? path+'/photo';
-      await Promise.all([img.decode(),portrait.decode()]);
+      await Promise.all([img.decode(),portrait.decode(),logo.decode()]);
       print.disabled=false;
       printStatus.textContent='';
     } catch(error) {
       if (!preview.isConnected) return;
       if (error.status===401) return noticeError(error);
-      printStatus.textContent=`${pinCode?'QR sudah diterbitkan. ':''}Kartu belum bisa dimuat. ${error.message}`;
+      printStatus.textContent=`${issued?'QR sudah diterbitkan. ':''}Kartu belum bisa dimuat. ${error.message}`;
       printStatus.classList.add('error');
       retry.hidden=false;
     }
@@ -503,7 +509,7 @@ export async function startAdmin() {
       const report=await api('/api/admin/report?'+new URLSearchParams({from,to}));
       if (version!==reportVersion) return;
       rows=report.rows;
-      previewRange={from,to};
+      previewRange={from,to,today:report.today??state.today};
       exportExcel.hidden=exportPdf.hidden=false;
       $('report-range').textContent=`Periode ${formatDay(from)} – ${formatDay(to)}`;
       drawReport();
@@ -527,11 +533,17 @@ export async function startAdmin() {
   reportFilter.addEventListener('change',drawReport);
   divisionFilter.addEventListener('change',drawReport);
   reportPerson.addEventListener('input',drawReport);
-  function reportRows() {
-    const person=reportPerson.value.trim().toLowerCase();
-    return rows.filter(r=>(!divisionFilter.value||r.division===divisionFilter.value) &&
-      (!reportFilter.value||r.complete===(reportFilter.value==='closed')) &&
-      (!person||(r.name+' '+r.code).toLowerCase().includes(person)));
+  function matchesReportPerson(person) {
+    const query=reportPerson.value.trim().toLowerCase();
+    return (!divisionFilter.value||person.division===divisionFilter.value) &&
+      (!query||(person.name+' '+person.code).toLowerCase().includes(query));
+  }
+  function reportData() {
+    const onlyRecords=Boolean(reportFilter.value);
+    return {...previewRange,onlyRecords,
+      rows:rows.filter(r=>matchesReportPerson(r) && (!onlyRecords||r.complete===(reportFilter.value==='closed'))),
+      roster:state.people.filter(matchesReportPerson).map(({code,name,division,status,registered_at})=>
+        ({code,name,division,status,registeredAt:registered_at}))};
   }
   for (const [control,format] of [[exportExcel,'xlsx'],[exportPdf,'pdf']]) {
     control.addEventListener('click',async ()=>{
@@ -540,21 +552,23 @@ export async function startAdmin() {
       try {
         const filterText=[divisionFilter.selectedOptions[0].text,reportFilter.selectedOptions[0].text,
           reportPerson.value.trim() && 'Cari '+reportPerson.value.trim()].filter(Boolean).join(' | ');
-        await downloadAttendance(format,{...previewRange,rows:reportRows(),filterText});
+        await downloadAttendance(format,{...reportData(),filterText});
       } catch(error) { alert(error.message,true); }
       finally { control.disabled=false; }
     });
   }
   function drawReport() {
     if (!previewRange) return;
-    const filtered=reportRows();
+    const report=reportData(), filtered=report.rows;
     metrics($('report-metrics'),[
       [filtered.filter(r=>r.complete).length,'Hari hadir lengkap'],
-      [filtered.filter(r=>!r.complete).length,'Belum lengkap']
+      [filtered.filter(r=>!r.complete).length,'Belum lengkap'],
+      [durationLabel(totalMinutes(filtered)),'Total jam kerja']
     ]);
     const dest=$('report-table'), summary=$('report-summary');
     dest.replaceChildren();
     summary.replaceChildren();
+    $('report-matrix').replaceChildren(matrixView(report));
     if (!filtered.length) return dest.append(el('p','Belum ada absensi pada pilihan ini.','muted'));
     const totals=reportTable([...summaryColumns,'Tanggal masuk']);
     for (const record of summarizeAttendance(filtered)) {
@@ -568,7 +582,7 @@ export async function startAdmin() {
     for (const r of filtered) {
       const tr=el('tr');
       for (const value of [formatDay(r.day),`${r.name} · ${r.code}`,r.division,clock(r.inAt),clock(r.outAt),
-        attendanceStatus(r)]) tr.append(el('td',value));
+        durationLabel(workMinutes(r))||'—',attendanceStatus(r)]) tr.append(el('td',value));
       const action=el('td');
       if (!r.complete) action.append(button('Periksa',()=>editCorrection(r),'outline'));
       tr.append(action);

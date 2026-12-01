@@ -63,10 +63,12 @@ test('geofence menolak data lama, posisi di luar, dan GPS dekat batas',()=>{
   assert.equal(locationStatus(zone,point({timestamp:base-31_000}),base),'stale');
 });
 
-test('alur dari pendaftaran, QR, HP bersama, absensi, PIN, dan rekap',async()=>{
+test('alur pendaftaran, QR, HP bersama, absensi, cek hari ini, dan rekap admin',async()=>{
   assert.equal((await req('/api/admin/state')).status,401);
   assert.equal((await fetch(url+'/')).status,200);
   assert.equal((await fetch(url+'/vendor/jsQR.js')).status,200);
+  assert.match((await fetch(url+'/period-rules.js')).headers.get('content-type'),/^text\/javascript/);
+  assert.equal((await fetch(url+'/vigu-logo.png')).status,200);
   const names=['Pekerja Uji Satu','Pekerja Uji Dua'];
   const registration={name:names[0],division:'Pisang',photo};
   await value('/api/register',registration,false,404);
@@ -83,35 +85,33 @@ test('alur dari pendaftaran, QR, HP bersama, absensi, PIN, dan rekap',async()=>{
     const id=ids[i], path=`/api/admin/person/${id}`;
     await value(path+'/nametag',undefined,true,409);
     await value(path+'/edit',{mode:'approve',name:names[i],division:'Pisang',bank:''},true,400);
-    const {pin}=await value(path+'/edit',{mode:'approve',name:names[i],division:'Pisang',bank:'00'+(123456+i)},true);
+    await value(path+'/edit',{mode:'approve',name:names[i],division:'Pisang',bank:'00'+(123456+i)},true);
     const tag=await value(path+'/nametag',undefined,true);
     assert.equal(decode((await value(path+'/nametag',undefined,true)).qr),decode(tag.qr));
     assert.equal(Object.hasOwn(tag,'bank'),false);
     assert.equal(Object.hasOwn(tag,'pin'),false);
     assert.equal((await req(path+'/photo')).status,401);
-    two.push({pin,card:decode(tag.qr),code:tag.code,id});
+    two.push({card:decode(tag.qr),code:tag.code,id});
   }
   const a=two[0], b=two[1];
+  assert.deepEqual(await value('/api/check',{card:a.card}),{name:names[0],day:'2026-12-15',inAt:null,outAt:null});
   await value('/api/attendance',{card:a.card,position:point()},false,422);
   await value('/api/admin/office',zone,true);
   await value('/api/attendance',{card:a.card,position:point({lat:zone.lat+0.003})},false,422);
   const scan=async person=>value('/api/attendance',{card:person.card,position:point()});
   const concurrent=await Promise.all([scan(a),scan(a)]);
   assert.deepEqual(concurrent.map(r=>r.action).sort(),['early','in']);
+  assert.equal(concurrent.find(r=>r.action==='in').photo,photo);
   assert.equal((await scan(b)).code,b.code);
   now=base+THREE_HOURS-1;
   assert.equal((await scan(a)).action,'early');
   now=base+THREE_HOURS;
-  assert.equal((await scan(a)).action,'out');
+  const leaving=await scan(a);
+  assert.equal(leaving.action,'out');
+  assert.equal(leaving.photo,photo);
   assert.equal((await scan(a)).action,'complete');
-  const wrong=a.pin==='999999'?'888888':'999999';
-  await value('/api/check',{card:a.card,pin:wrong},false,403);
-  const checked=await value('/api/check',{card:a.card,pin:a.pin});
-  assert.equal(checked.days,1);
-  assert.equal(checked.photo,photo);
-  assert.equal(checked.from,'2026-12-01');
-  assert.equal(checked.to,'2026-12-15');
-  assert.equal((await value('/api/check',{card:b.card,pin:b.pin})).incomplete,1);
+  assert.deepEqual(await value('/api/check',{card:a.card}),{name:names[0],day:'2026-12-15',inAt:base,outAt:now});
+  assert.equal((await value('/api/check',{card:b.card})).outAt,null);
   await value('/api/admin/correction',{id:b.id,day:'2026-12-15',reason:'Uji waktu keluar',time:'09:59'},true,400);
   await value('/api/admin/correction',{id:b.id,day:'2026-12-15',reason:'Uji waktu keluar',time:'10:00'},true);
   const report=await value('/api/admin/report?from=2026-12-01&to=2026-12-15',undefined,true);
@@ -120,12 +120,12 @@ test('alur dari pendaftaran, QR, HP bersama, absensi, PIN, dan rekap',async()=>{
   const csv=await req('/api/admin/attendance.csv?from=2026-12-01&to=2026-12-15',undefined,true);
   assert.equal(csv.status,200);
   assert.ok((await csv.text()).includes('Lengkap · koreksi admin'));
-  const rotated=await value(`/api/admin/person/${a.id}/rotate`,{},true);
-  await value('/api/check',{card:a.card,pin:a.pin},false,404);
+  await value(`/api/admin/person/${a.id}/rotate`,{},true);
+  await value('/api/check',{card:a.card},false,404);
   const next=await value(`/api/admin/person/${a.id}/nametag`,undefined,true);
   assert.equal(next.code,a.code);
-  assert.equal((await value('/api/check',{card:decode(next.qr),pin:rotated.pin})).days,1);
-  now=Date.parse('2026-12-16T07:00:00+07:00');
-  assert.equal((await value('/api/check',{card:decode(next.qr),pin:rotated.pin,previous:true})).days,1);
-  assert.equal((await value('/api/check',{card:decode(next.qr),pin:rotated.pin})).days,0);
+  assert.equal((await value('/api/check',{card:decode(next.qr)})).outAt,now);
+  now=Date.parse('2026-12-16T00:00:00+07:00');
+  assert.deepEqual(await value('/api/check',{card:decode(next.qr),previous:true,month:'2026-12',part:'first'}),
+    {name:names[0],day:'2026-12-16',inAt:null,outAt:null});
 });

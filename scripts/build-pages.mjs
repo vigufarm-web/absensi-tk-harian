@@ -13,7 +13,7 @@ if (key && !/^sb_publishable_[A-Za-z0-9_-]{16,}$/.test(key)) throw new Error('Gu
 await mkdir(out+'/vendor',{recursive:true});
 await mkdir(out+'/admin',{recursive:true});
 const assets=new Map();
-for (const file of ['style.css','app.js','admin.js','cloud.js','period-controls.js','report-export.js'])
+for (const file of ['style.css','app.js','admin.js','cloud.js','period-controls.js','report-export.js','vigu-logo.png'])
   assets.set(file,await readFile('public/'+file));
 assets.set('period-rules.js',await readFile('cloudflare/rules.mjs'));
 assets.set('qrcode-library.js',await readFile('node_modules/qrcode-generator/dist/qrcode.mjs'));
@@ -47,7 +47,7 @@ const buildPage=admin=>{
   const csp=`default-src 'self'; script-src 'self'; connect-src 'self'${backend?' '+backend:''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; media-src 'self' blob:; base-uri 'none'; form-action 'self'`;
   return html.replace('<meta charset="utf-8">',`<meta charset="utf-8">\n  <meta http-equiv="Content-Security-Policy" content="${csp}">`)
     .replace('<body>',admin?'<body data-page="admin">':'<body data-page="home">')
-    .replaceAll(/\b(src|href)="\/(vendor\/[^"]+|style\.css|app\.js)"/g,(_,attr,file)=>{
+    .replaceAll(/\b(src|href)="\/(vendor\/[^"]+|style\.css|app\.js|vigu-logo\.png)"/g,(_,attr,file)=>{
       const folder=assets.has(file)?assetDir+'/':'';
       return `${attr}="${prefix}${folder}${file}"`;
     })
