@@ -35,6 +35,8 @@ Tautan karyawan adalah [Absensi TK Harian](https://vigufarm-web.github.io/absens
 
 Satu aplikasi memakai satu D1 khusus. Batas penyimpanan dan baca/tulis mengikuti paket Free. Gunakan foto profil terkompresi, satu per pendaftaran. Akses admin hanya aktif di tab yang digunakan untuk masuk.
 
+Jika bundling Wrangler terhalang izin filesystem, kirim modul langsung memakai `node scripts/upload-d1-worker.mjs`. Perintah membaca `CLOUDFLARE_ACCOUNT_ID` dan `CLOUDFLARE_API_TOKEN` dari lingkungan. Gunakan token akun dengan izin **Workers Scripts: Edit** untuk langkah unggah ini. `--dry-run` memeriksa paket tanpa menghubungi Cloudflare.
+
 ### Supabase (opsional)
 
 1. Siapkan proyek Supabase privat. Jalankan [install.sql](supabase/install.sql) di SQL Editor. Migrasi membuat skema `absensi_tkh` tersendiri. Pengguna API tidak dapat membaca tabel secara langsung.

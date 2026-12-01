@@ -2,6 +2,8 @@
   "name": "absensi-tk-harian",
   "main": "worker.mjs",
   "compatibility_date": "2026-11-20",
+  "no_bundle": true,
+  "rules": [{ "type": "ESModule", "globs": ["rules.mjs"], "fallthrough": true }],
   "workers_dev": true,
   "preview_urls": false,
   "vars": { "APP_ORIGIN": "https://vigufarm-web.github.io" },

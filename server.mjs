@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import QRCode from 'qrcode';
-import { locationStatus, nextScan, periodFor, THREE_HOURS, validPoint, workDate } from './rules.mjs';
+import { locationStatus, nextScan, periodFor, THREE_HOURS, validPoint, workDate } from './cloudflare/rules.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const divisionNames = ['Pisang', 'Padi', 'Infra', 'GIS', 'Kantor & Gudang', 'Keamanan', 'Lainnya'];

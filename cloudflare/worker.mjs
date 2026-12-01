@@ -1,4 +1,4 @@
-import { locationStatus, periodFor, THREE_HOURS, validPoint, workDate } from '../rules.mjs';
+import { locationStatus, periodFor, THREE_HOURS, validPoint, workDate } from './rules.mjs';
 
 const divisions=['Pisang','Padi','Infra','GIS','Kantor & Gudang','Keamanan','Lainnya'];
 const photoPrefix='data:image/jpeg;base64,';

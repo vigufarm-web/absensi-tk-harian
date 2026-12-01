@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { makeWorker } from '../cloudflare/worker.mjs';
-import { THREE_HOURS } from '../rules.mjs';
+import { THREE_HOURS } from '../cloudflare/rules.mjs';
 
 function makeD1(sqlite) {
   return {

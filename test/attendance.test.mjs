@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { after, before, test } from 'node:test';
 import { PNG } from 'pngjs';
 import { buildServer } from '../server.mjs';
-import { locationStatus, nextScan, periodFor, THREE_HOURS, workDate } from '../rules.mjs';
+import { locationStatus, nextScan, periodFor, THREE_HOURS, workDate } from '../cloudflare/rules.mjs';
 
 const require=createRequire(import.meta.url);
 const jsQR=require('jsqr');
