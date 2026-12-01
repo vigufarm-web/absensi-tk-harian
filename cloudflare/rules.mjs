@@ -5,8 +5,13 @@ const wibDate = new Intl.DateTimeFormat('en-CA', {
 });
 export const workDate = (time) => wibDate.format(time);
 
-export function periodFor(date, previous = false) {
+export function periodFor(date, previous = false, monthly = false) {
   let [year, month, day] = date.split('-').map(Number);
+  if (monthly) {
+    if (previous && --month === 0) { month = 12; --year; }
+    const prefix = `${year}-${String(month).padStart(2, '0')}-`;
+    return { from: prefix + '01', to: prefix + new Date(Date.UTC(year, month, 0)).getUTCDate() };
+  }
   if (previous) {
     if (day > 15) day = 1;
     else {

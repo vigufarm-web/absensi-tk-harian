@@ -32,6 +32,24 @@ const dayValue = day => new Date(day + 'T12:00:00+07:00');
 export const formatDay = day => dateWib.format(dayValue(day));
 export const clock = value => value == null ? '—' : timeWib.format(value);
 
+export const attendanceColumns=['Tanggal','Jam masuk WIB','Jam keluar WIB','Status'];
+export const attendanceCells=row=>[row.day,clock(row.inAt),row.outAt==null?'':clock(row.outAt),
+  row.complete?(row.corrected?'Lengkap · koreksi admin':'Lengkap'):'Belum lengkap'];
+
+export function downloadCsv(filename, rows) {
+  const cell=value=>{
+    let text=String(value??'');
+    if (/^[\s\u0000-\u001f]*[=+\-@]/.test(text)) text="'"+text;
+    return '"'+text.replaceAll('"','""')+'"';
+  };
+  const url=URL.createObjectURL(new Blob(['\uFEFF',rows.map(row=>row.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+  const link=el('a');
+  link.href=url;
+  link.download=filename;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
 export function status(id, text, error = false) {
   const node = $(id);
   node.textContent = text;
@@ -189,7 +207,9 @@ function startPublic() {
     submit.disabled=true;
     status('scan-status','Membuka rekap…');
     try {
-      const r=await api('/api/check',{card:selected,pin:pin.elements.pin.value,previous:pin.elements.period.value==='previous'});
+      const period=pin.elements.period.value;
+      const r=await api('/api/check',{card:selected,pin:pin.elements.pin.value,
+        monthly:period.endsWith('month'),previous:period.startsWith('previous')});
       if (active!==generation) return;
       clearResult();
       const head=el('div',null,'result-head');
@@ -204,7 +224,7 @@ function startPublic() {
         el('p',`Periode ${formatDay(r.from)} – ${formatDay(r.to)}`));
       head.append(info);
       const totals=el('div',null,'metric-grid');
-      for (const [n,label] of [[r.days,'Hari hadir'],[r.incomplete,'Belum lengkap']]) {
+      for (const [n,label] of [[r.rows.length,'Hari tercatat masuk'],[r.days,'Hari lengkap'],[r.incomplete,'Belum lengkap']]) {
         const metric=el('div',null,'metric');
         metric.append(el('strong',n),el('span',label));
         totals.append(metric);
@@ -212,11 +232,16 @@ function startPublic() {
       const rows=el('ul',null,'days');
       for (const row of r.rows) {
         const item=el('li');
-        item.append(el('strong',formatDay(row.day)),el('span',`${clock(row.inAt)} masuk · ${row.complete?clock(row.outAt)+' keluar':'Belum lengkap'}`));
+        item.append(el('strong',formatDay(row.day)),el('span',`Masuk ${clock(row.inAt)} WIB · ${row.complete?'Keluar '+clock(row.outAt)+' WIB':'Belum absen keluar'}`));
         rows.append(item);
       }
       if (!r.rows.length) rows.append(el('li','Belum ada absensi pada periode ini.'));
-      result.append(head,totals,rows,button('Tutup hasil',resetScan,'outline'));
+      const actions=el('div',null,'action-row');
+      if (r.rows.length) actions.append(button('Unduh absensi CSV',()=>downloadCsv(`absensi-${r.code}-${r.from}-${r.to}.csv`,[
+        ['Kode','Nama','Divisi',...attendanceColumns],...r.rows.map(row=>[r.code,r.name,r.division,...attendanceCells(row)])
+      ]),'outline'));
+      actions.append(button('Tutup hasil',resetScan,'outline'));
+      result.append(head,totals,rows,actions);
       result.hidden=false;
       pin.reset();
       pin.hidden=true;

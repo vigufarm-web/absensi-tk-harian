@@ -22,7 +22,6 @@
   <main id="public-app">
     <section class="hero">
       <div class="wrap">
-        <p class="eyebrow">TENAGA KERJA HARIAN</p>
         <h1>Absensi TK Harian</h1>
         <p id="today-label" class="hero-date"></p>
       </div>
@@ -47,7 +46,7 @@
         <div class="action-row"><button type="button" id="start-scan">Buka kamera</button></div>
         <form id="pin-form" class="form-grid" hidden>
           <label>PIN Cek Absen<input type="password" name="pin" maxlength="6" minlength="6" pattern="[0-9]{6}" inputmode="numeric" autocomplete="off" required></label>
-          <label>Periode<select name="period"><option value="current">Periode ini</option><option value="previous">Periode sebelumnya</option></select></label>
+          <label>Periode<select name="period"><option value="month">Bulan ini</option><option value="previous-month">Bulan lalu</option><option value="current">Periode gaji ini</option><option value="previous">Periode gaji sebelumnya</option></select></label>
           <div class="wide action-row"><button type="submit">Tampilkan rekap</button></div>
         </form>
         <p id="scan-status" class="status" role="status"></p>
@@ -105,15 +104,22 @@
       </section>
       <section class="panel" id="reports-pane" hidden>
         <div class="section-head"><div><p class="eyebrow">JAM MASUK DAN KELUAR</p><h2>Rekap absensi</h2></div>
-          <a class="button outline" id="export-csv" hidden>Unduh CSV</a></div>
+          <div class="action-row">
+            <button type="button" class="outline" id="export-summary" hidden>Unduh ringkasan CSV</button>
+            <button type="button" class="outline" id="export-csv" hidden>Unduh rincian CSV</button>
+          </div>
+        </div>
         <form id="report-form" class="toolrow">
+          <label>Bulan<select name="month" aria-label="Bulan rekap"></select></label>
           <label>Dari tanggal<input type="date" name="from" required></label>
           <label>Sampai tanggal<input type="date" name="to" required></label>
           <button type="submit">Tampilkan</button>
         </form>
         <div class="toolrow"><label>Divisi<select id="report-division"><option value="">Semua divisi</option></select></label>
           <label>Status<select id="report-status-filter"><option value="">Semua status</option><option value="open">Belum lengkap</option><option value="closed">Lengkap</option></select></label></div>
+        <p class="muted" id="report-range"></p>
         <div id="report-metrics" class="metric-grid"></div>
+        <div id="report-summary" class="table-scroll"></div>
         <div class="table-scroll" id="report-table"></div>
       </section>
       <dialog id="register-dialog" aria-labelledby="register-title">

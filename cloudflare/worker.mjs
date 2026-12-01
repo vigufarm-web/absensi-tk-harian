@@ -146,7 +146,7 @@ export function makeWorker(clock=Date.now) {
           await applyRate(db,`pin:${p.id}`,8,300_000,now);
           if (!equal(await signPin(env.PIN_SECRET,p.pin_salt,input.pin),p.pin_hash)) problem(403,'PIN Cek Absen tidak cocok.');
           await db.prepare('DELETE FROM limits WHERE key=?').bind(`pin:${p.id}`).run();
-          const {from,to}=periodFor(today,input.previous===true);
+          const {from,to}=periodFor(today,input.previous===true,input.monthly===true);
           const r=await db.batch([
             db.prepare("SELECT photo FROM people WHERE id=? AND card=? AND pin_hash=? AND status='active'").bind(p.id,input.card,p.pin_hash),
             db.prepare('SELECT day,in_at,out_at FROM attendance WHERE person_id=? AND day BETWEEN ? AND ? ORDER BY day').bind(p.id,from,to)
@@ -181,14 +181,14 @@ export function makeWorker(clock=Date.now) {
           const input=await parseBody(request), name=label(input.name,100,'nama'), div=division(input.division), photo=jpeg(input.photo);
           const key=await digest(JSON.stringify([name.toLowerCase(),div,photo]));
           const existing=await db.prepare("SELECT id FROM people WHERE pending_key=?").bind(key).first();
-          if (existing) return reply({registration:`DFT-${String(existing.id).padStart(6,'0')}`,status:'pending'},201);
+          if (existing) return reply({id:existing.id,registration:`DFT-${String(existing.id).padStart(6,'0')}`,status:'pending'},201);
           const ip=await digest(env.PIN_SECRET+(request.headers.get('CF-Connecting-IP')??'unknown'));
           await applyRate(db,`reg:${ip}`,40,oneHour,now);
           await applyRate(db,'registration',120,24*oneHour,now);
           const person=await db.prepare(`INSERT INTO people(name,division,photo,registered_at,pending_key)
             VALUES(?,?,?,?,?) ON CONFLICT(pending_key) DO UPDATE SET pending_key=excluded.pending_key RETURNING id`)
             .bind(name,div,photo,now,key).first();
-          return reply({registration:`DFT-${String(person.id).padStart(6,'0')}`,status:'pending'},201);
+          return reply({id:person.id,registration:`DFT-${String(person.id).padStart(6,'0')}`,status:'pending'},201);
         }
         if (method==='POST' && path==='/api/admin/logout') {
           await db.prepare('DELETE FROM sessions WHERE token=?').bind(hash).run();

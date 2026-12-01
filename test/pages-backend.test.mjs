@@ -58,6 +58,9 @@ test('database Pages membatasi akses dan mencatat absensi serta riwayat QR',asyn
     assert.equal(incomplete.days,0);
     assert.equal(incomplete.incomplete,1);
     assert.equal(incomplete.photo,photo);
+    const month=await rpc('check',{card:tag.card,pin:approved.pin,monthly:true});
+    assert.equal(month.from,entering.day.slice(0,7)+'-01');
+    assert.equal(month.incomplete,1);
     await db.exec("reset role; update absensi_tkh.attendance set in_at=clock_timestamp()-interval '3 hours 1 second'");
     await db.exec('set role anon');
     assert.equal((await scan()).action,'out');

@@ -13,12 +13,12 @@ Butuh Node.js 24 atau lebih baru.
 
 ## Alur kerja
 
-1. Admin masuk ke panel **Karyawan → Daftar karyawan**, isi nama dan divisi, lalu pilih foto karyawan.
-2. Admin buka **Karyawan**, periksa data dan isi nomor rekening. **Setujui dan buat QR** menampilkan name tag yang siap cetak dan PIN Cek Absen. Sampaikan PIN secara pribadi.
+1. Admin masuk ke panel **Karyawan → Daftar karyawan**, isi nama dan divisi, lalu pilih foto karyawan. Aplikasi memperkecil foto menjadi JPEG maksimal 24 KiB sebelum mengunggahnya.
+2. Setelah menyimpan pendaftaran, periksa data dan isi nomor rekening. **Setujui dan buat QR** membuka name tag berisi nama perusahaan, foto, nama karyawan, dan QR. Klik **Cetak name tag**. Sampaikan PIN Cek Absen secara pribadi. Gunakan **Ganti QR dan PIN** jika kartu perlu diganti. Riwayat absensi tetap tercatat pada kode karyawan yang sama.
 3. Admin buka **Area absensi**. Gunakan **Posisi saya** untuk melihat posisi perangkat, klik peta untuk menentukan pusat, atur radius, lalu simpan.
 4. Karyawan buka **Absensi** dan scan QR. Jam pertama adalah masuk. Sebelum tiga jam, pemindaian ulang menampilkan waktu masuk. Tepat tiga jam atau lebih, pemindaian berikutnya mencatat keluar. Hari mengikuti WIB. Satu hari hanya punya satu pasangan masuk dan keluar.
-5. Karyawan buka **Cek Absen**, scan name tag, lalu isi PIN. Periode 1–15 atau 16–akhir bulan dipilih otomatis. Periode sebelumnya juga dapat dibuka. Masuk tanpa keluar tampil sebagai **Belum lengkap**.
-6. Admin periksa catatan yang belum lengkap dan masukkan jam keluar serta alasan jika ada bukti. **Rekap** menyediakan unduh CSV yang bisa dibuka di Excel.
+5. Karyawan buka **Cek Absen**, scan name tag, lalu isi PIN. Pilih bulan ini, bulan lalu, atau periode gaji. Rekap menampilkan foto, jumlah hari tercatat masuk, dan jam masuk serta keluar. Masuk tanpa keluar tampil sebagai **Belum lengkap**. Rincian dapat diunduh sebagai CSV.
+6. Admin memilih bulan atau rentang tanggal di menu **Rekap**. Unduh ringkasan per karyawan atau rincian jam masuk dan keluar sebagai CSV yang bisa dibuka di Excel. Untuk catatan belum lengkap, masukkan jam keluar dan alasan jika ada bukti.
 
 ## Publikasi GitHub Pages
 

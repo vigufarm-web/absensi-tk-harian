@@ -1,4 +1,4 @@
-import { $,api,button,clock,el,formatDay,positionOnce,status } from './app.js';
+import { $,api,attendanceCells,attendanceColumns,button,clock,downloadCsv,el,formatDay,positionOnce,status } from './app.js';
 import { cloudEnabled, supabaseEnabled, workerEnabled } from './cloud.js';
 
 const labels={pending:'Menunggu verifikasi',active:'Aktif',returned:'Dikembalikan',inactive:'Nonaktif'};
@@ -37,35 +37,55 @@ async function photoFor(file) {
     image.src=url;
     try { await image.decode(); }
     catch { throw Error('Foto tidak bisa dibaca. Pilih foto lain.'); }
-    const scale=Math.min(1,760/Math.max(image.width,image.height));
     const canvas=document.createElement('canvas');
-    canvas.width=Math.max(1,Math.round(image.width*scale));
-    canvas.height=Math.max(1,Math.round(image.height*scale));
     const ctx=canvas.getContext('2d');
-    ctx.fillStyle='#fff';
-    ctx.fillRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(image,0,0,canvas.width,canvas.height);
-    return canvas.toDataURL('image/jpeg',0.82);
+    for (const size of [384,288,224]) {
+      const scale=Math.min(1,size/Math.max(image.width,image.height));
+      canvas.width=Math.max(1,Math.round(image.width*scale));
+      canvas.height=Math.max(1,Math.round(image.height*scale));
+      ctx.fillStyle='#fff';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(image,0,0,canvas.width,canvas.height);
+      for (const quality of [0.72,0.55,0.4]) {
+        const photo=canvas.toDataURL('image/jpeg',quality);
+        if (photo.startsWith('data:image/jpeg;base64,') && photo.length<=32*1024+23) return photo;
+      }
+    }
+    throw Error('Foto belum bisa diperkecil. Pilih foto lain.');
   } finally { URL.revokeObjectURL(url); }
 }
 
 export async function startAdmin() {
-  let state=null, rows=[], previewRange=null, map, circle, pin, locationDot, accuracyCircle;
+  let state=null, rows=[], previewRange=null, reportVersion=0, map, circle, pin, locationDot, accuracyCircle;
   const officeForm=$('office-form'), reportForm=$('report-form'), login=$('login'), search=$('people-search');
   const personDialog=$('person-dialog'), tagDialog=$('tag-dialog'), correctionDialog=$('correction-dialog');
   const registerDialog=$('register-dialog'), register=$('register'), preview=$('photo-preview');
   const closeRegister=$('close-register');
   const alert = (message,error=false)=>status('admin-status',message,error);
   const reportFilter=$('report-status-filter'), divisionFilter=$('report-division');
+  const monthSelect=reportForm.elements.month;
+
+  function setReportMonth() {
+    if (!monthSelect.value) return;
+    const [year,month]=monthSelect.value.split('-').map(Number);
+    reportForm.elements.from.value=monthSelect.value+'-01';
+    reportForm.elements.to.value=monthSelect.value+'-'+new Date(Date.UTC(year,month,0)).getUTCDate();
+  }
 
   async function load() {
     state=await api('/api/admin/state');
     $('admin-dashboard').hidden=false;
     $('login-panel').hidden=true;
     $('logout').hidden=false;
-    if (!reportForm.elements.from.value) {
-      reportForm.elements.from.value=state.period.from;
-      reportForm.elements.to.value=state.period.to;
+    if (!monthSelect.options.length) {
+      const [year,month]=state.today.split('-').map(Number);
+      const formatter=new Intl.DateTimeFormat('id-ID',{month:'long',year:'numeric',timeZone:'UTC'});
+      for (let offset=0;offset<12;offset++) {
+        const date=new Date(Date.UTC(year,month-1-offset,1));
+        monthSelect.add(new Option(formatter.format(date),date.toISOString().slice(0,7)));
+      }
+      monthSelect.add(new Option('Rentang tanggal',''));
+      setReportMonth();
       for (const name of state.divisions) {
         divisionFilter.add(new Option(name,name));
         register.elements.division.add(new Option(name,name));
@@ -144,7 +164,12 @@ export async function startAdmin() {
       search.value='';
       $('people-filter').value='pending';
       const saved=`Pendaftaran ${result.registration} tersimpan dan siap diverifikasi.`;
-      try { await load(); alert(saved); }
+      try {
+        await load();
+        alert(saved);
+        const person=state.people.find(p=>p.id===result.id && p.status==='pending');
+        if (person) editPerson(person);
+      }
       catch (error) {
         if (error.status===401) noticeError(error);
         else alert(`${saved} Muat ulang daftar karyawan.`,true);
@@ -258,7 +283,10 @@ export async function startAdmin() {
         const response=await api(`/api/admin/person/${p.id}/edit`,{name:name.value,division:division.value,
           bank:bank.value,note:note.value,reviewed:reviewed.checked,mode});
         personDialog.close();
-        if (mode==='approve') await showTag(p.id,response.pin);
+        if (mode==='approve') {
+          $('people-filter').value='active';
+          await showTag(p.id,response.pin);
+        }
         await load();
         alert(mode==='approve'?'Karyawan aktif. Name tag siap dicetak.':'Data karyawan tersimpan.');
       } catch(error) {
@@ -272,15 +300,21 @@ export async function startAdmin() {
   }
 
   async function showTag(id,pinCode) {
-    const r=await api(`/api/admin/person/${id}/nametag`);
+    const path=`/api/admin/person/${id}`;
+    const [r,photoData]=await Promise.all([api(path+'/nametag'),cloudEnabled?api(path+'/photo'):null]);
     const host=$('tag-content');
     const tag=el('article',null,'nametag');
     const mark=el('div',null,'tag-info');
-    mark.append(el('p','PT VIGU FARM INDONESIA','eyebrow'),el('h2',r.name),el('p',r.division),el('strong',r.code));
-    const img=el('img');
+    mark.append(el('h2',r.name),el('p',r.division),el('strong',r.code));
+    const identity=el('div',null,'tag-identity');
+    const portrait=el('img',null,'tag-photo');
+    portrait.src=photoData?.photo ?? path+'/photo';
+    portrait.alt='Foto '+r.name;
+    identity.append(portrait,mark);
+    const img=el('img',null,'tag-qr');
     img.src=r.qr;
     img.alt='QR name tag ' + r.code;
-    tag.append(mark,img);
+    tag.append(el('p','PT VIGU FARM INDONESIA','eyebrow tag-company'),identity,img);
     const title=el('div',null,'section-head print-hide');
     title.append(el('h2','Name tag'),close(tagDialog));
     host.replaceChildren(title,tag);
@@ -290,11 +324,15 @@ export async function startAdmin() {
       host.append(line);
     }
     const controls=el('div',null,'action-row print-hide');
-    controls.append(button('Cetak name tag',async()=>{
-      try { await img.decode(); window.print(); } catch { alert('QR belum siap untuk dicetak.',true); }
-    }));
-    host.append(controls);
+    const print=button('Cetak name tag',()=>window.print());
+    print.disabled=true;
+    const printStatus=el('p',null,'status print-hide');
+    printStatus.setAttribute('role','status');
+    controls.append(print);
+    host.append(controls,printStatus);
     tagDialog.showModal();
+    try { await Promise.all([img.decode(),portrait.decode()]); print.disabled=false; }
+    catch { printStatus.textContent='Foto atau QR belum bisa dimuat. Buka kembali name tag.'; printStatus.classList.add('error'); }
   }
   for (const [dialog,content] of [[personDialog,'person-content'],[tagDialog,'tag-content'],[correctionDialog,'correction-content']])
     dialog.addEventListener('close',()=>$(content).replaceChildren());
@@ -368,52 +406,80 @@ export async function startAdmin() {
   async function loadReport() {
     const from=reportForm.elements.from.value,to=reportForm.elements.to.value;
     if (!from||!to) return;
+    const version=++reportVersion;
     alert('Memuat rekap…');
     try {
-      ({rows}=await api('/api/admin/report?'+new URLSearchParams({from,to})));
+      const report=await api('/api/admin/report?'+new URLSearchParams({from,to}));
+      if (version!==reportVersion) return;
+      rows=report.rows;
       previewRange={from,to};
-      if (!cloudEnabled) $('export-csv').href='/api/admin/attendance.csv?'+new URLSearchParams(previewRange);
-      else $('export-csv').href='#';
       $('export-csv').hidden=false;
+      $('export-summary').hidden=false;
+      $('report-range').textContent=`Periode ${formatDay(from)} – ${formatDay(to)}`;
       drawReport();
       alert('');
-    } catch(error) { noticeError(error); }
+    } catch(error) { if (version===reportVersion) noticeError(error); }
   }
   reportForm.addEventListener('submit',event=>{event.preventDefault();loadReport();});
+  monthSelect.addEventListener('change',()=>{
+    if (monthSelect.value) { setReportMonth(); loadReport(); }
+  });
+  for (const key of ['from','to']) reportForm.elements[key].addEventListener('change',()=>{monthSelect.value='';});
   reportFilter.addEventListener('change',drawReport);
   divisionFilter.addEventListener('change',drawReport);
-  $('export-csv').addEventListener('click',event=>{
-    if (!cloudEnabled || !previewRange) return;
-    event.preventDefault();
-    const cell=value=>{
-      let text=String(value??'');
-      if (/^[\s\u0000-\u001f]*[=+\-@]/.test(text)) text="'"+text;
-      return '"'+text.replaceAll('"','""')+'"';
-    };
-    const data=[['Kode','Nama','Divisi','Tanggal','Masuk WIB','Keluar WIB','Status'],
-      ...rows.map(r=>[r.code,r.name,r.division,r.day,clock(r.inAt),r.outAt==null?'':clock(r.outAt),
-        r.complete?(r.corrected?'Lengkap · koreksi admin':'Lengkap'):'Belum lengkap'])];
-    const url=URL.createObjectURL(new Blob(['\uFEFF',data.map(line=>line.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
-    const link=el('a');
-    link.href=url;
-    link.download=`absensi-${previewRange.from}-${previewRange.to}.csv`;
-    link.click();
-    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const reportRows=()=>rows.filter(r=>(!divisionFilter.value||r.division===divisionFilter.value) &&
+    (!reportFilter.value||r.complete===(reportFilter.value==='closed')));
+  const summaryColumns=['Kode','Nama','Divisi','Hari tercatat masuk','Hari lengkap','Belum lengkap'];
+  function summarize(records) {
+    const people=new Map();
+    for (const {code,name,division,complete} of records) {
+      if (!people.has(code)) people.set(code,{code,name,division,entered:0,complete:0});
+      const person=people.get(code);
+      person.entered++;
+      if (complete) person.complete++;
+    }
+    return [...people.values()].sort((a,b)=>a.name.localeCompare(b.name,'id')||a.code.localeCompare(b.code))
+      .map(p=>[p.code,p.name,p.division,p.entered,p.complete,p.entered-p.complete]);
+  }
+  $('export-csv').addEventListener('click',()=>{
+    if (!previewRange) return;
+    downloadCsv(`absensi-rincian-${previewRange.from}-${previewRange.to}.csv`,[
+      ['Kode','Nama','Divisi',...attendanceColumns],
+      ...reportRows().map(r=>[r.code,r.name,r.division,...attendanceCells(r)])
+    ]);
   });
+  $('export-summary').addEventListener('click',()=>{
+    if (!previewRange) return;
+    downloadCsv(`absensi-ringkasan-${previewRange.from}-${previewRange.to}.csv`,[
+      summaryColumns,...summarize(reportRows())
+    ]);
+  });
+  function reportTable(columns) {
+    const table=el('table'), thead=el('thead'), headings=el('tr'), tbody=el('tbody');
+    headings.append(...columns.map(title=>el('th',title)));
+    thead.append(headings);
+    table.append(thead,tbody);
+    return {table,tbody};
+  }
   function drawReport() {
-    const filtered=rows.filter(r=>(!divisionFilter.value||r.division===divisionFilter.value) &&
-      (!reportFilter.value||r.complete===(reportFilter.value==='closed')));
+    if (!previewRange) return;
+    const filtered=reportRows();
     metrics($('report-metrics'),[
       [filtered.filter(r=>r.complete).length,'Hari hadir lengkap'],
       [filtered.filter(r=>!r.complete).length,'Belum lengkap']
     ]);
-    const dest=$('report-table');
+    const dest=$('report-table'), summary=$('report-summary');
     dest.replaceChildren();
+    summary.replaceChildren();
     if (!filtered.length) return dest.append(el('p','Belum ada absensi pada pilihan ini.','muted'));
-    const table=el('table'), thead=el('thead'), headings=el('tr'), tbody=el('tbody');
-    for (const title of ['Tanggal','Karyawan','Divisi','Masuk','Keluar','Status','Tindakan'])
-      headings.append(el('th',title));
-    thead.append(headings);
+    const totals=reportTable(summaryColumns);
+    for (const record of summarize(filtered)) {
+      const row=el('tr');
+      row.append(...record.map(value=>el('td',value)));
+      totals.tbody.append(row);
+    }
+    summary.append(el('h3','Ringkasan per karyawan'),totals.table);
+    const {table,tbody}=reportTable(['Tanggal','Karyawan','Divisi',...attendanceColumns.slice(1),'Tindakan']);
     for (const r of filtered) {
       const tr=el('tr');
       for (const value of [formatDay(r.day),`${r.name} · ${r.code}`,r.division,clock(r.inAt),clock(r.outAt),
@@ -423,8 +489,7 @@ export async function startAdmin() {
       tr.append(action);
       tbody.append(tr);
     }
-    table.append(thead,tbody);
-    dest.append(table);
+    dest.append(el('h3','Rincian masuk dan keluar'),table);
   }
   function editCorrection(r) {
     const host=$('correction-content');

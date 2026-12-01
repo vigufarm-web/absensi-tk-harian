@@ -223,7 +223,7 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
         enforceLimit(`pin:${p.id}`,8,300_000);
         if (!same(pinHash(input.pin,p.pin_salt),p.pin_hash)) problem(403,'PIN Cek Absen tidak cocok.');
         limit.delete(`pin:${p.id}`);
-        const {from,to} = periodFor(workDate(now()),input.previous === true);
+        const {from,to} = periodFor(workDate(now()),input.previous === true,input.monthly === true);
         const rows = db.prepare('SELECT day,in_at,out_at FROM attendance WHERE person_id=? AND day BETWEEN ? AND ? ORDER BY day')
           .all(p.id,from,to).map(rowView);
         const photo = db.prepare('SELECT photo FROM people WHERE id=?').get(p.id).photo;
@@ -258,7 +258,7 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
           return existing?.id ?? Number(db.prepare('INSERT INTO people(name,division,photo,registered_at) VALUES(?,?,?,?)')
             .run(name,division,image,now()).lastInsertRowid);
         });
-        return json(res,201,{ registration:`DFT-${String(id).padStart(6,'0')}`, status:'pending' });
+        return json(res,201,{ id, registration:`DFT-${String(id).padStart(6,'0')}`, status:'pending' });
       }
       if (method === 'GET' && path === '/api/admin/state') {
         const people = db.prepare('SELECT id,name,division,bank,status,note,registered_at FROM people ORDER BY id DESC').all();

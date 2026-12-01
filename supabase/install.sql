@@ -177,17 +177,23 @@ begin
       insert into absensi_tkh.people(name,division,photo) values(person_name,division_arg,photo_arg)
         returning id into person_id_arg;
     end if;
-    return jsonb_build_object('registration',replace(absensi_tkh.code(person_id_arg),'VIG-','DFT-'),'status','pending');
+    return jsonb_build_object('id',person_id_arg,'registration',replace(absensi_tkh.code(person_id_arg),'VIG-','DFT-'),'status','pending');
   end if;
 
   if operation in ('state','check') then
     anchor := date_trunc('month',work_day)::date;
-    if operation='check' and payload->'previous'='true'::jsonb then
-      work_day := case when extract(day from work_day)>15 then anchor else anchor-1 end;
-      anchor := date_trunc('month',work_day)::date;
+    if operation='check' and payload->'monthly'='true'::jsonb then
+      if payload->'previous'='true'::jsonb then anchor := (anchor-interval '1 month')::date; end if;
+      from_day := anchor;
+      to_day := (anchor+interval '1 month')::date-1;
+    else
+      if operation='check' and payload->'previous'='true'::jsonb then
+        work_day := case when extract(day from work_day)>15 then anchor else anchor-1 end;
+        anchor := date_trunc('month',work_day)::date;
+      end if;
+      from_day := case when extract(day from work_day)<=15 then anchor else anchor+15 end;
+      to_day := case when from_day=anchor then anchor+14 else (anchor+interval '1 month')::date-1 end;
     end if;
-    from_day := case when extract(day from work_day)<=15 then anchor else anchor+15 end;
-    to_day := case when from_day=anchor then anchor+14 else (anchor+interval '1 month')::date-1 end;
   end if;
 
   if operation='check' then

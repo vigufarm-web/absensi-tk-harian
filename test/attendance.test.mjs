@@ -47,6 +47,8 @@ test('batas periode WIB dan batas waktu scan',()=>{
   assert.deepEqual(periodFor('2026-12-16'),{from:'2026-12-16',to:'2026-12-31'});
   assert.deepEqual(periodFor('2026-01-01',true),{from:'2025-12-16',to:'2025-12-31'});
   assert.equal(periodFor('2028-02-16').to,'2028-02-29');
+  assert.deepEqual(periodFor('2028-02-16',false,true),{from:'2028-02-01',to:'2028-02-29'});
+  assert.deepEqual(periodFor('2026-01-01',true,true),{from:'2025-12-01',to:'2025-12-31'});
   assert.equal(nextScan({inAt:base},base+THREE_HOURS-1),'early');
   assert.equal(nextScan({inAt:base},base+THREE_HOURS),'out');
 });
@@ -80,6 +82,7 @@ test('alur dari pendaftaran, QR, HP bersama, absensi, PIN, dan rekap',async()=>{
     await value(path+'/edit',{mode:'approve',name:names[i],division:'Pisang',bank:''},true,400);
     const {pin}=await value(path+'/edit',{mode:'approve',name:names[i],division:'Pisang',bank:'00'+(123456+i)},true);
     const tag=await value(path+'/nametag',undefined,true);
+    assert.equal(decode((await value(path+'/nametag',undefined,true)).qr),decode(tag.qr));
     assert.equal(Object.hasOwn(tag,'bank'),false);
     assert.equal(Object.hasOwn(tag,'pin'),false);
     assert.equal((await req(path+'/photo')).status,401);
