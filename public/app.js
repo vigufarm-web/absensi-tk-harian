@@ -1,5 +1,6 @@
 import { cloudApi, cloudEnabled, cloudUnconfigured, supabaseEnabled, workerEnabled } from './cloud.js';
 import { attendanceMatrix, durationLabel, formatWorkdays, matrixColumns, matrixStates } from './report-export.js';
+import { workDate } from './period-rules.js';
 
 export const $ = id => document.getElementById(id);
 export const el = (tag, text, cls) => {
@@ -68,6 +69,8 @@ export function matrixView(report) {
   }
   const legend=el('div',null,'matrix-legend');
   for (const [status,style] of Object.entries(matrixStates)) legend.append(el('span',style.text,'matrix-'+status));
+  if (people.some(person=>person.cells.some(cell=>cell.text.endsWith('\n+1'))))
+    legend.append(el('span','+1 · Keluar hari berikutnya','matrix-outside'));
   const scroller=el('div',null,'table-scroll matrix-scroll');
   scroller.tabIndex=0;
   scroller.setAttribute('aria-label','Matriks tanggal dan jam absensi');
@@ -158,11 +161,16 @@ function startPublic() {
       openCamera();
     }
   }
-  function scanComplete(data) {
+  function scanComplete(data,card) {
+    const checkout=data.outAt!=null && workDate(data.outAt)!==data.day?
+      `${clock(data.outAt)} WIB, ${formatDay(workDate(data.outAt))}`:`${clock(data.outAt)} WIB`;
+    const earliest=workDate(data.earliest)!==data.day?
+      `${clock(data.earliest)} WIB, ${formatDay(workDate(data.earliest))}`:`${clock(data.earliest)} WIB`;
     const messages={ in:`Masuk ${clock(data.inAt)} WIB tercatat.`,
-      early:`Sudah absen masuk ${clock(data.inAt)} WIB. Absen keluar mulai ${clock(data.earliest)} WIB.`,
-      out:`Keluar ${clock(data.outAt)} WIB tercatat.`,
-      complete:`Sudah absen masuk ${clock(data.inAt)} dan keluar ${clock(data.outAt)} WIB.` };
+      started:`Masuk ${clock(data.inAt)} WIB sudah tercatat.`,
+      early:`Sudah absen masuk ${clock(data.inAt)} WIB. Absen keluar mulai ${earliest}.`,
+      out:`Keluar ${checkout} tercatat.`,
+      complete:`Sudah absen masuk ${clock(data.inAt)} dan keluar ${checkout}.` };
     const header=el('div',null,'scan-person'), info=el('div');
     if (data.photo) {
       const photo=el('img',null,'portrait');
@@ -172,14 +180,25 @@ function startPublic() {
     }
     info.append(el('span',`${data.code} · ${data.division}`,'eyebrow'),el('h3',data.name));
     header.append(info);
-    result.append(header,el('p',messages[data.action]),
-      button('Scan berikutnya',()=>{resetScan();openCamera();}));
+    result.append(header);
+    if (data.action==='choose') {
+      const previous=`Masuk shift sebelumnya ${formatDay(data.day)}, ${clock(data.inAt)} WIB.`;
+      result.append(el('p',data.complete?`${previous} Keluar ${checkout} sudah tercatat.`:previous));
+      const actions=el('div',null,'action-row');
+      if (!data.complete) actions.append(button('Catat keluar shift sebelumnya',()=>processScan(card,'previous-out',data.inAt)));
+      actions.append(button('Mulai absen hari ini',()=>processScan(card,'today-in',data.inAt),'outline'),
+        button('Batal',()=>{resetScan();openCamera();},'outline'));
+      result.append(actions);
+    } else {
+      result.append(el('p',messages[data.action]),button('Scan berikutnya',()=>{resetScan();openCamera();}));
+    }
     result.hidden=false;
   }
   function showToday(data) {
-    const progress=data.inAt==null?'Belum absen masuk hari ini.':data.outAt==null?'Sudah absen masuk. Jam keluar belum tercatat.':'Absen masuk dan keluar sudah tercatat.';
+    const progress=data.inAt==null?'Belum absen masuk hari ini.':data.outAt==null || data.outPreviousShift?
+      'Sudah absen masuk. Jam keluar untuk shift ini belum tercatat.':'Absen masuk dan keluar sudah tercatat.';
     const times=el('dl',null,'today-times');
-    for (const [label,value] of [['Jam masuk',data.inAt],['Jam keluar',data.outAt]]) {
+    for (const [label,value] of [['Jam masuk',data.inAt],[data.outPreviousShift?'Jam keluar shift sebelumnya':'Jam keluar',data.outAt]]) {
       const entry=el('div');
       entry.append(el('dt',label),el('dd',value==null?'—':clock(value)+' WIB'));
       times.append(entry);
@@ -188,10 +207,11 @@ function startPublic() {
       button('Scan berikutnya',()=>{resetScan();openCamera();},'outline'));
     result.hidden=false;
   }
-  async function processScan(value) {
+  async function processScan(value,shiftChoice,shiftInAt) {
     stopCamera();
     const active=generation;
     start.hidden=true;
+    clearResult();
     status('scan-status','');
     try {
       if (view==='cek') {
@@ -202,14 +222,15 @@ function startPublic() {
         showToday(data);
         return;
       }
-      status('scan-status','Memeriksa lokasi GPS…');
-      const position=await positionOnce();
+      status('scan-status','Loading…');
+      const position=await positionOnce().catch(()=>{
+        throw new Error('Absensi wajib di area kantor. Izinkan akses lokasi, lalu scan ulang.');
+      });
       if (active!==generation) return;
-      status('scan-status','Mencatat absensi…');
-      const data=await api('/api/attendance',{card:value,position,deviceId:attendanceDeviceId()});
+      const data=await api('/api/attendance',{card:value,position,deviceId:attendanceDeviceId(),shiftChoice,shiftInAt});
       if (active!==generation) return;
       status('scan-status','');
-      scanComplete(data);
+      scanComplete(data,value);
     } catch (error) {
       if (active!==generation) return;
       start.hidden=false;

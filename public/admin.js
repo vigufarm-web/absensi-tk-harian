@@ -1,9 +1,9 @@
 import { $,api,button,clock,el,formatDay,matrixView,positionOnce,reportTable,status } from './app.js';
 import { cloudEnabled, supabaseEnabled, workerEnabled } from './cloud.js';
-import { activityLines, attendanceColumns, attendanceStatus, downloadAttendance, durationLabel, formatWorkdays, summarizeAttendance,
+import { activityLines, attendanceColumns, attendanceStatus, checkoutLabel, downloadAttendance, durationLabel, formatWorkdays, summarizeAttendance,
   summaryCells, summaryColumns, totalMinutes, totalWorkdays, workMinutes } from './report-export.js';
 import { monthRange, periodSelection, setPeriodFields } from './period-controls.js';
-import { duplicatePersonWarning } from './period-rules.js';
+import { adjacentDay, duplicatePersonWarning } from './period-rules.js';
 
 const labels={pending:'Menunggu verifikasi',active:'Aktif',returned:'Dikembalikan',inactive:'Arsip'};
 const close = dialog => button('Tutup',() => dialog.close(),'outline');
@@ -582,7 +582,7 @@ export async function startAdmin() {
     const {table,tbody}=reportTable(['Tanggal','Karyawan','Divisi',...attendanceColumns.slice(1),'Aktivitas','Tindakan']);
     for (const r of filtered) {
       const tr=el('tr');
-      for (const value of [formatDay(r.day),`${r.name} · ${r.code}`,r.division,clock(r.inAt),clock(r.outAt),
+      for (const value of [formatDay(r.day),`${r.name} · ${r.code}`,r.division,clock(r.inAt),checkoutLabel(r)||'—',
         durationLabel(workMinutes(r))||'—',attendanceStatus(r)]) tr.append(el('td',value));
       const activity=el('td',null,'report-activity');
       for (const line of activityLines(r)) activity.append(el('span',line.text,line.warning?'activity-warning':undefined));
@@ -599,18 +599,22 @@ export async function startAdmin() {
     const head=el('div',null,'section-head');
     head.append(el('h2','Catat jam keluar'),close(correctionDialog));
     const form=el('form',null,'stack'), time=input('time','','time'), reason=el('textarea'), message=el('p',null,'status');
+    const outDay=input('out-day',r.day,'date');
+    outDay.min=r.day;
+    outDay.max=adjacentDay(r.day,1);
+    outDay.required=true;
     time.required=true;
     reason.required=true;
     reason.maxLength=300;
     message.setAttribute('role','status');
-    form.append(field('Jam keluar WIB',time),field('Alasan koreksi',reason),submit('Simpan koreksi','save'),message);
+    form.append(field('Tanggal keluar',outDay),field('Jam keluar WIB',time),field('Alasan koreksi',reason),submit('Simpan koreksi','save'),message);
     host.replaceChildren(head,el('p',`${r.name} · ${formatDay(r.day)} · Masuk ${clock(r.inAt)} WIB`),form);
     form.addEventListener('submit',async event=>{
       event.preventDefault();
       const b=event.submitter;
       b.disabled=true;
       try {
-        await api('/api/admin/correction',{id:r.id,day:r.day,time:time.value,reason:reason.value});
+        await api('/api/admin/correction',{id:r.id,day:r.day,outDay:outDay.value,time:time.value,reason:reason.value});
         correctionDialog.close();
         await loadReport();
         alert('Jam keluar dan alasan koreksi tersimpan.');

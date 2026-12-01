@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { makeWorker } from '../cloudflare/worker.mjs';
 import { THREE_HOURS } from '../cloudflare/rules.mjs';
+import { totalWorkdays, workMinutes } from '../public/report-export.js';
 
 function makeD1(sqlite) {
   return {
@@ -140,10 +141,91 @@ test('Worker D1 melindungi foto, mengatur geofence, dan mencatat scan yang berta
   await call(home+'/deactivate',{},true);
   await call('/api/check',{card:newTag.card},false,404);
   assert.equal((await call('/api/admin/report?from=2026-12-01&to=2026-12-31',undefined,true)).rows.length,3);
+  now=Date.parse('2027-01-12T23:00:00+07:00');
+  const startTime=now;
+  const shiftScan=(selection={},status=200)=>call('/api/attendance',{card:duplicateTag.card,deviceId:device2,
+    position:{...zone,accuracy:4,timestamp:now},...selection},false,status);
+  assert.equal((await shiftScan()).action,'in');
+  now=Date.parse('2027-01-13T01:00:00+07:00');
+  const prior={shiftChoice:'previous-out',shiftInAt:startTime};
+  assert.equal((await shiftScan()).action,'choose');
+  assert.equal((await shiftScan(prior)).action,'early');
+  now=Date.parse('2027-01-13T08:00:00+07:00');
+  const endTime=now;
+  const exits=await Promise.all([shiftScan(prior),shiftScan(prior)]);
+  assert.deepEqual(exits.map(row=>row.action).sort(),['complete','out']);
+  assert.equal(exits[0].day,'2027-01-12');
+  assert.equal(exits[0].outAt,endTime);
+  assert.equal((await shiftScan()).action,'choose');
+  const today=await call('/api/check',{card:duplicateTag.card});
+  assert.deepEqual([today.day,today.inAt,today.outAt,today.outPreviousShift],['2027-01-13',null,endTime,true]);
+  session=(await call('/api/admin/login',{username:'OJORA',password})).token;
+  const overnight=await call('/api/admin/report?from=2027-01-12&to=2027-01-13',undefined,true);
+  assert.equal(overnight.rows.length,1);
+  assert.equal(workMinutes(overnight.rows[0]),540);
+  assert.equal(totalWorkdays(overnight.rows),1);
+  assert.equal(overnight.rows[0].activity.out.number,2);
+  const startNew={shiftChoice:'today-in',shiftInAt:startTime};
+  assert.equal((await shiftScan(startNew)).action,'in');
+  now+=THREE_HOURS;
+  assert.equal((await shiftScan(startNew)).action,'started');
+  assert.equal((await shiftScan()).action,'out');
+  now=Date.parse('2027-01-14T23:00:00+07:00');
+  assert.equal((await shiftScan()).action,'in');
+  now=Date.parse('2027-01-15T08:00:00+07:00');
+  session=(await call('/api/admin/login',{username:'OJORA',password})).token;
+  await call('/api/admin/correction',{id:sameName.id,day:'2027-01-14',outDay:'2027-01-15',time:'08:00',reason:'Verifikasi shift malam'},true);
+  const corrected=await call('/api/admin/report?from=2027-01-14&to=2027-01-15',undefined,true);
+  assert.equal(workMinutes(corrected.rows[0]),540);
+  assert.equal(corrected.rows[0].corrected,true);
   const pendingArchive=await call('/api/admin/register',{name:'Arsip Uji',division:'Padi',photo},true,201);
   await call('/api/admin/person/'+pendingArchive.id+'/deactivate',{},true);
   const reregistered=await call('/api/admin/register',{name:'Arsip Uji',division:'Padi',photo},true,201);
   assert.notEqual(reregistered.id,pendingArchive.id);
   await call('/api/admin/logout',{},true);
   await call('/api/admin/state',undefined,true,401);
+});
+
+test('100 karyawan memindai serentak tanpa absen dobel',async t=>{
+  const sqlite=new DatabaseSync(':memory:');
+  t.after(()=>sqlite.close());
+  for (const file of ['0001_attendance','0002_scan_activity'])
+    sqlite.exec(await readFile(new URL(`../cloudflare/migrations/${file}.sql`,import.meta.url),'utf8'));
+  const origin='https://vigufarm-web.github.io';
+  const env={ABSENSI_DB:makeD1(sqlite),APP_ORIGIN:origin,ADMIN_PASSWORD:'test-password-workers',
+    PIN_SECRET:'test-signing-secret-workers-only-1234'};
+  const latitude=-7.12,longitude=109.05, count=100;
+  sqlite.prepare('INSERT INTO office VALUES(1,?,?,65,?)').run(latitude,longitude,'test');
+  let now=Date.parse('2027-01-12T23:00:00+07:00');
+  const ins=sqlite.prepare("INSERT INTO people(name,division,photo,registered_at,status,card) VALUES(?, 'Pisang', '', ?, 'active', ?)");
+  const cards=Array.from({length:count},(_,i)=>{
+    const card='TKH1:'+String(i).padStart(32,'0');
+    ins.run('Nama uji '+i,now,card);
+    return card;
+  });
+  const worker=makeWorker(()=>now);
+  async function request(card,i,selection) {
+    const response=await worker.fetch(new Request('https://absensi.example.test/api/attendance',{
+      method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
+      body:JSON.stringify({card,deviceId:i.toString(16).padStart(32,'0'),...selection,
+        position:{lat:latitude,lng:longitude,accuracy:4,timestamp:now}})
+    }),env);
+    assert.equal(response.status,200);
+    return response.json();
+  }
+  const started=performance.now();
+  const insResults=await Promise.all(cards.map((card,i)=>request(card,i)));
+  const msIn=Math.round(performance.now()-started);
+  assert.equal(insResults.filter(row=>row.action==='in').length,count);
+  const previousIn=now;
+  now=Date.parse('2027-01-13T08:00:00+07:00');
+  const choices=await Promise.all(cards.map((card,i)=>request(card,i)));
+  assert.equal(choices.filter(row=>row.action==='choose').length,count);
+  const ending=performance.now();
+  const outResults=await Promise.all(cards.map((card,i)=>request(card,i,{shiftChoice:'previous-out',shiftInAt:previousIn})));
+  const msOut=Math.round(performance.now()-ending);
+  assert.equal(outResults.filter(row=>row.action==='out' && workMinutes(row)===540).length,count);
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM attendance').get().n,count);
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM attendance_scans').get().n,count*2);
+  t.diagnostic(`Simulasi Worker + SQLite. 100 masuk: ${msIn} ms. 100 keluar: ${msOut} ms.`);
 });

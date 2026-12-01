@@ -1,5 +1,6 @@
-import { bankMatchSql, duplicatePeopleSql, duplicatePersonWarning, locationStatus, nameMatchSql, periodFor, positionKey, saveScanDeviceSql,
-  scanActivitySql, THREE_HOURS, validDeviceId, validPoint, withScanActivity, workDate } from './rules.mjs';
+import { adjacentDay, bankMatchSql, duplicatePeopleSql, duplicatePersonWarning, locationStatus, nameMatchSql, periodFor, positionKey,
+  previousDayEntry, saveScanDeviceSql, scanActivitySql, THREE_HOURS, todayAttendance, todayAttendanceSql, validDeviceId,
+  validPoint, withScanActivity, workDate } from './rules.mjs';
 
 const divisions=['Pisang','Padi','Infra','GIS','Kantor & Gudang','Keamanan','Lainnya'];
 const adminUsername='OJORA';
@@ -84,21 +85,47 @@ async function scan(db,input,now,secret) {
   const zone=await db.prepare('SELECT lat,lng,radius,revision FROM office WHERE slot=1').first();
   const check=locationStatus(zone,input.position,now);
   const errors={unconfigured:'Area absensi belum ditetapkan admin.',
-    stale:'Posisi GPS belum siap. Coba cari posisi lagi.',outside:'Anda berada di luar area absensi.',
-    uncertain:'GPS belum cukup akurat atau dekat batas. Coba dari area yang lebih terbuka.'};
+    stale:'Posisi belum terbaca. Absensi wajib di area kantor. Aktifkan lokasi, lalu coba lagi.',
+    outside:'Absensi wajib di area kantor.',
+    uncertain:'Absensi wajib di area kantor. Dekati bagian tengah area atau coba dari tempat yang lebih terbuka.'};
   if (check!=='inside') problem(422,errors[check]);
   const person=await db.prepare("SELECT id,name,division,photo FROM people WHERE card=? AND status='active'").bind(input.card).first();
   if (!person) problem(404,'QR tidak aktif atau tidak dikenali.');
-  const date=workDate(now), change=token();
+  const today=workDate(now), yesterday=adjacentDay(today,-1), change=token();
+  const {shiftChoice,shiftInAt}=input;
+  if (shiftChoice!==undefined && (!['previous-out','today-in'].includes(shiftChoice) || !previousDayEntry(shiftInAt,today)))
+    problem(409,'Pilihan shift kedaluwarsa. Scan ulang.');
+  const readDay=date=>db.prepare('SELECT day,in_at,out_at,action_id FROM attendance WHERE person_id=? AND day=?')
+    .bind(person.id,date).first();
+  const receipt=(record,action)=>({...publicPerson(person),...attendanceView(record),photo:person.photo,
+    action,earliest:record.in_at+THREE_HOURS});
+  const midnight=Date.parse(today+'T00:00:00+07:00');
+  if (!shiftChoice && !await readDay(today)) {
+    const prior=await readDay(yesterday);
+    if (prior && (prior.out_at===null || prior.out_at>=midnight)) return receipt(prior,'choose');
+  }
+  const date=shiftChoice==='previous-out'?yesterday:today;
+  const activeCard=`EXISTS(SELECT 1 FROM people WHERE id=? AND card=? AND status='active')
+    AND EXISTS(SELECT 1 FROM office WHERE slot=1 AND revision=?)`;
+  const cardArgs=[person.id,input.card,zone.revision];
+  const attendance=shiftChoice==='previous-out'
+    ? db.prepare(`UPDATE attendance SET out_at=?,action_id=?
+        WHERE person_id=? AND day=? AND in_at=? AND out_at IS NULL AND in_at+?<=?
+          AND NOT EXISTS(SELECT 1 FROM attendance WHERE person_id=? AND day=?)
+          AND ${activeCard} RETURNING day,in_at,out_at,action_id`)
+      .bind(now,change,person.id,date,shiftInAt,THREE_HOURS,now,person.id,today,...cardArgs)
   // A single statement handles concurrent scans. The zone revision and active card
   // are checked at write time so a changed location or revoked QR cannot slip in.
-  const attendance=db.prepare(`INSERT INTO attendance(person_id,day,in_at,action_id)
-    SELECT id,?,?,? FROM people WHERE id=? AND card=? AND status='active'
-      AND EXISTS(SELECT 1 FROM office WHERE slot=1 AND revision=?)
+    : db.prepare(`INSERT INTO attendance(person_id,day,in_at,action_id)
+    SELECT ?,?,?,? WHERE ${activeCard}
+      AND (?=0 OR EXISTS(SELECT 1 FROM attendance WHERE person_id=? AND day=? AND in_at=?
+        AND (out_at IS NULL OR out_at>=?)))
     ON CONFLICT(person_id,day) DO UPDATE SET
-      out_at=CASE WHEN out_at IS NULL AND excluded.in_at>=in_at+? THEN excluded.in_at ELSE out_at END,
-      action_id=CASE WHEN out_at IS NULL AND excluded.in_at>=in_at+? THEN excluded.action_id ELSE action_id END
-    RETURNING day,in_at,out_at,action_id`).bind(date,now,change,person.id,input.card,zone.revision,THREE_HOURS,THREE_HOURS);
+      out_at=CASE WHEN ?=0 AND out_at IS NULL AND excluded.in_at>=in_at+? THEN excluded.in_at ELSE out_at END,
+      action_id=CASE WHEN ?=0 AND out_at IS NULL AND excluded.in_at>=in_at+? THEN excluded.action_id ELSE action_id END
+    RETURNING day,in_at,out_at,action_id`).bind(person.id,date,now,change,...cardArgs,
+      Number(Boolean(shiftChoice)),person.id,yesterday,shiftInAt??null,midnight,
+      Number(Boolean(shiftChoice)),THREE_HOURS,Number(Boolean(shiftChoice)),THREE_HOURS);
   let record;
   if (validDeviceId(input.deviceId)) {
     const [device,gps]=await Promise.all([
@@ -116,9 +143,17 @@ async function scan(db,input,now,secret) {
     ]);
     record=result.results[0];
   } else record=await attendance.first();
-  if (!record) problem(409,'Area atau name tag baru berubah. Scan ulang.');
+  if (!record && shiftChoice) {
+    const saved=await readDay(date);
+    if (shiftChoice==='previous-out' && saved?.in_at===shiftInAt) {
+      if (saved.out_at!==null) return receipt(saved,'complete');
+      if (now<saved.in_at+THREE_HOURS && !await readDay(today)) return receipt(saved,'early');
+    }
+    if (shiftChoice==='today-in' && saved) return receipt(saved,saved.out_at===null?'started':'complete');
+  }
+  if (!record) problem(409,'Data absensi, area, atau name tag berubah. Scan ulang.');
   const action=record.action_id===change?(record.out_at===null?'in':'out'):(record.out_at===null?'early':'complete');
-  return {...publicPerson(person),...attendanceView(record),photo:person.photo,action,earliest:record.in_at+THREE_HOURS};
+  return receipt(record,action==='early' && shiftChoice==='today-in'?'started':action);
 }
 
 export function makeWorker(clock=Date.now) {
@@ -149,11 +184,10 @@ export function makeWorker(clock=Date.now) {
         if (method==='POST' && path==='/api/check') {
           const input=await parseBody(request);
           if (typeof input.card!=='string' || !cardPattern.test(input.card)) problem(404,'QR tidak dikenali.');
-          const record=await db.prepare(`SELECT p.name,a.in_at,a.out_at FROM people p
-            LEFT JOIN attendance a ON a.person_id=p.id AND a.day=?
-            WHERE p.card=? AND p.status='active'`).bind(today,input.card).first();
+          const record=await db.prepare(todayAttendanceSql+" WHERE p.card=? AND p.status='active'")
+            .bind(adjacentDay(today,-1),Date.parse(today+'T00:00:00+07:00'),today,input.card).first();
           if (!record) problem(404,'QR tidak aktif atau tidak dikenali.');
-          return reply({name:record.name,day:today,inAt:record.in_at,outAt:record.out_at});
+          return reply(todayAttendance(record.name,today,record));
         }
         if (method==='POST' && path==='/api/admin/login') {
           const input=await parseBody(request);
@@ -225,16 +259,20 @@ export function makeWorker(clock=Date.now) {
           const input=await parseBody(request), date=day(input.day), reason=label(input.reason,300,'alasan koreksi');
           if (!Number.isSafeInteger(input.id)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time??''))
             problem(400,'Isi jam keluar dengan benar.');
-          const out=Date.parse(`${date}T${input.time}:00+07:00`), change=token();
+          const outDay=input.outDay===undefined?date:day(input.outDay);
+          if (outDay!==date && outDay!==adjacentDay(date,1)) problem(400,'Tanggal keluar harus sama atau satu hari setelah masuk.');
+          const out=Date.parse(`${outDay}T${input.time}:00+07:00`), change=token();
           if (out>now) problem(400,'Jam keluar tidak boleh di masa depan.');
           const result=await db.batch([
             db.prepare(`UPDATE attendance SET out_at=?,action_id=? WHERE person_id=? AND day=?
-              AND out_at IS NULL AND in_at+?<=?`).bind(out,change,input.id,date,THREE_HOURS,out),
+              AND out_at IS NULL AND in_at+?<=?
+              AND NOT EXISTS(SELECT 1 FROM attendance WHERE person_id=? AND day=? AND in_at<?)`)
+              .bind(out,change,input.id,date,THREE_HOURS,out,input.id,adjacentDay(date,1),out),
             db.prepare(`INSERT INTO corrections(person_id,day,previous_out,new_out,reason,actor,time,change_id)
               SELECT person_id,day,NULL,out_at,?,'Admin',?,? FROM attendance
               WHERE person_id=? AND day=? AND action_id=?`).bind(reason,now,change,input.id,date,change)
           ]);
-          if (!result[0].meta.changes) problem(409,'Absensi sudah lengkap atau jam keluar belum tiga jam setelah masuk.');
+          if (!result[0].meta.changes) problem(409,'Periksa apakah absensi sudah lengkap, selisihnya kurang dari tiga jam, atau jam keluar melewati masuk shift berikutnya.');
           return reply({ok:true});
         }
         const match=path.match(/^\/api\/admin\/person\/(\d+)\/(photo|nametag|edit|rotate|deactivate)$/);

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ExcelJS from 'exceljs';
-import { attendanceMatrix, createAttendanceWorkbook, durationLabel, matrixStates, totalMinutes, totalWorkdays, workMinutes } from '../public/report-export.js';
+import { jsPDF } from 'jspdf';
+import { autoTable } from 'jspdf-autotable';
+import { attendanceMatrix, createAttendancePdf, createAttendanceWorkbook, durationLabel, matrixStates, totalMinutes,
+  totalWorkdays, workMinutes } from '../public/report-export.js';
 
 test('matriks menampilkan nol, satu dan dua absen serta menjumlahkan jam lengkap',async()=>{
   const person={code:'VIG-000001',name:'Bayu Uji',division:'Pisang',status:'active'};
@@ -45,4 +48,25 @@ test('matriks menampilkan nol, satu dan dua absen serta menjumlahkan jam lengkap
   assert.equal(details.getCell('G8').value.toISOString(),'1899-12-30T06:30:00.000Z');
   assert.match(details.getCell('I7').value,/HP Bayu Uji 1.*Tinjau GPS/);
   assert.equal(details.getCell('I7').fill.fgColor.argb,'FFFFE59B');
+});
+
+test('shift malam mencatat sembilan jam dan tanggal keluar di Excel serta PDF',async()=>{
+  const row={code:'VIG-000001',name:'Security Uji',division:'Keamanan',day:'2026-11-12',complete:true,
+    inAt:Date.parse('2026-11-12T23:00:00+07:00'),outAt:Date.parse('2026-11-13T08:00:00+07:00')};
+  const report={from:'2026-11-12',to:'2026-11-13',rows:[row],onlyRecords:true};
+  const matrix=attendanceMatrix(report);
+  assert.equal(matrix.people[0].cells[0].text,'23:00\n08:00\n+1');
+  assert.equal(matrix.people[0].minutes,540);
+  assert.equal(matrix.people[0].workdays,1);
+  const reopened=new ExcelJS.Workbook();
+  await reopened.xlsx.load(await createAttendanceWorkbook(ExcelJS.Workbook,report).xlsx.writeBuffer());
+  const detail=reopened.getWorksheet('Rincian');
+  assert.equal(detail.getCell('F7').value.toISOString(),'2026-11-13T08:00:00.000Z');
+  assert.equal(detail.getCell('F7').numFmt,'dd/mm/yyyy hh:mm');
+  assert.equal(detail.getCell('G7').value.toISOString(),'1899-12-30T09:00:00.000Z');
+  class UncompressedPdf extends jsPDF {
+    constructor(options) { super({...options,compress:false}); }
+  }
+  const pdf=createAttendancePdf(UncompressedPdf,autoTable,report).output();
+  assert.ok(pdf.includes('(08:00)') && pdf.includes('(9:00)') && pdf.includes('13 Nov 2026'));
 });

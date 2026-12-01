@@ -6,8 +6,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import QRCode from 'qrcode';
-import { duplicatePeopleSql, duplicatePersonWarning, locationStatus, nextScan, periodFor, positionKey, saveScanDeviceSql,
-  scanActivitySql, THREE_HOURS, validDeviceId, validPoint, withScanActivity, workDate } from './cloudflare/rules.mjs';
+import { adjacentDay, duplicatePeopleSql, duplicatePersonWarning, locationStatus, nextScan, periodFor, positionKey, previousDayEntry,
+  saveScanDeviceSql, scanActivitySql, THREE_HOURS, todayAttendance, todayAttendanceSql, validDeviceId, validPoint,
+  withScanActivity, workDate } from './cloudflare/rules.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const divisionNames = ['Pisang', 'Padi', 'Infra', 'GIS', 'Kantor & Gudang', 'Keamanan', 'Lainnya'];
@@ -169,12 +170,32 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
       const person = userForCard(payload.card);
       const location = locationStatus(office(), payload.position, time);
       const messages = { unconfigured:'Area absensi belum ditetapkan admin.',
-        stale:'Posisi GPS belum siap. Coba cari posisi lagi.', outside:'Anda berada di luar area absensi.',
-        uncertain:'GPS belum cukup akurat atau dekat batas. Coba dari area yang lebih terbuka.' };
+        stale:'Posisi belum terbaca. Absensi wajib di area kantor. Aktifkan lokasi, lalu coba lagi.',
+        outside:'Absensi wajib di area kantor.',
+        uncertain:'Absensi wajib di area kantor. Dekati bagian tengah area atau coba dari tempat yang lebih terbuka.' };
       if (location !== 'inside') problem(422, messages[location]);
-      const day = workDate(time);
-      const row = db.prepare('SELECT * FROM attendance WHERE person_id=? AND day=?').get(person.id,day);
-      const action = nextScan(row && rowView(row),time);
+      const today=workDate(time), yesterday=adjacentDay(today,-1);
+      const midnight=Date.parse(today+'T00:00:00+07:00');
+      const {shiftChoice,shiftInAt}=payload;
+      if (shiftChoice!==undefined && (!['previous-out','today-in'].includes(shiftChoice) || !previousDayEntry(shiftInAt,today)))
+        problem(409,'Pilihan shift kedaluwarsa. Scan ulang.');
+      const read=db.prepare('SELECT * FROM attendance WHERE person_id=? AND day=?');
+      const current=read.get(person.id,today);
+      const prior=shiftChoice || !current?read.get(person.id,yesterday):null;
+      let day=today, row=current, action;
+      if (shiftChoice==='previous-out') {
+        if (prior?.in_at!==shiftInAt || (current && prior.out_at===null)) problem(409,'Data shift berubah. Scan ulang.');
+        day=yesterday;
+        row=prior;
+        action=nextScan(rowView(prior),time);
+      } else if (shiftChoice==='today-in') {
+        if (!current && (prior?.in_at!==shiftInAt || (prior.out_at!==null && prior.out_at<midnight))) problem(409,'Data shift berubah. Scan ulang.');
+        action=current?(current.out_at===null?'started':'complete'):'in';
+      } else if (!current && prior && (prior.out_at===null || prior.out_at>=midnight)) {
+        day=yesterday;
+        row=prior;
+        action='choose';
+      } else action=nextScan(row && rowView(row),time);
       if (action === 'in') db.prepare('INSERT INTO attendance(person_id,day,in_at) VALUES(?,?,?)').run(person.id,day,time);
       if (action === 'out') db.prepare('UPDATE attendance SET out_at=? WHERE person_id=? AND day=?').run(time,person.id,day);
       if ((action==='in'||action==='out') && validDeviceId(payload.deviceId)) {
@@ -185,8 +206,9 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
           .run(person.id,day,action,device,gps);
       }
       const {photo}=db.prepare('SELECT photo FROM people WHERE id=?').get(person.id);
+      const outAt=action==='out'?time:row?.out_at??null;
       return { ...publicPerson(person), photo:photoPrefix+Buffer.from(photo).toString('base64'), day, action, inAt:row?.in_at ?? time,
-        outAt:action === 'out' ? time : row?.out_at, earliest:(row?.in_at ?? time) + THREE_HOURS };
+        outAt, complete:outAt!==null, earliest:(row?.in_at ?? time) + THREE_HOURS };
     });
   }
 
@@ -234,8 +256,9 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
         const input = await body(req);
         const p = userForCard(input.card);
         const today=workDate(now());
-        const row=db.prepare('SELECT in_at,out_at FROM attendance WHERE person_id=? AND day=?').get(p.id,today);
-        return json(res,200,{name:p.name,day:today,inAt:row?.in_at??null,outAt:row?.out_at??null});
+        const row=db.prepare(todayAttendanceSql+' WHERE p.id=?')
+          .get(adjacentDay(today,-1),Date.parse(today+'T00:00:00+07:00'),today,p.id);
+        return json(res,200,todayAttendance(p.name,today,row));
       }
       if (method === 'POST' && path === '/api/admin/login') {
         enforceLimit(`login:${ip}`,12,300_000);
@@ -358,11 +381,15 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
         const id=Number(input.id), day=parseDate(input.day);
         const reason=shortText(input.reason,300,'Alasan koreksi');
         if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time ?? '')) problem(400,'Jam keluar tidak valid.');
-        const out=Date.parse(`${day}T${input.time}:00+07:00`);
+        const outDay=input.outDay===undefined?day:parseDate(input.outDay);
+        if (outDay!==day && outDay!==adjacentDay(day,1)) problem(400,'Tanggal keluar harus sama atau satu hari setelah masuk.');
+        const out=Date.parse(`${outDay}T${input.time}:00+07:00`);
         tx(() => {
           const record=db.prepare('SELECT * FROM attendance WHERE person_id=? AND day=?').get(id,day);
           if (!record || record.out_at != null) problem(409,'Koreksi hanya untuk hari yang belum lengkap.');
           if (out < record.in_at+THREE_HOURS || out > now()) problem(400,'Jam keluar harus minimal tiga jam setelah masuk dan tidak boleh di masa depan.');
+          const next=db.prepare('SELECT in_at FROM attendance WHERE person_id=? AND day=?').get(id,adjacentDay(day,1));
+          if (next && out>next.in_at) problem(409,'Jam keluar melewati jam masuk shift berikutnya.');
           db.prepare('UPDATE attendance SET out_at=? WHERE person_id=? AND day=?').run(out,id,day);
           db.prepare('INSERT INTO corrections(person_id,day,previous_out,new_out,reason,actor,time) VALUES(?,?,?,?,?,?,?)')
             .run(id,day,record.out_at,out,reason,'Admin',now());

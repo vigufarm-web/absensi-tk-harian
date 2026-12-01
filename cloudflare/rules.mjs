@@ -4,6 +4,20 @@ const wibDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit'
 });
 export const workDate = (time) => wibDate.format(time);
+const dateMs=86_400_000;
+export const adjacentDay=(day,offset)=>new Date(Date.parse(day+'T00:00:00Z')+offset*dateMs).toISOString().slice(0,10);
+export const previousDayEntry=(inAt,today)=>Number.isSafeInteger(inAt) &&
+  inAt>=Date.parse(today+'T00:00:00+07:00')-dateMs && inAt<Date.parse(today+'T00:00:00+07:00');
+
+export const todayAttendanceSql=`SELECT p.name, a.in_at, a.out_at,
+  (SELECT out_at FROM attendance WHERE person_id=p.id AND day=? AND out_at>=?) AS previous_out
+  FROM people p LEFT JOIN attendance a ON a.person_id=p.id AND a.day=?`;
+
+export function todayAttendance(name,day,row) {
+  const outAt=row?.out_at??row?.previous_out??null;
+  return {name,day,inAt:row?.in_at??null,outAt,
+    ...(outAt!==null && row.out_at==null?{outPreviousShift:true}:{})};
+}
 
 export function monthRange(month, part) {
   if (typeof month!=='string' || !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month) ||

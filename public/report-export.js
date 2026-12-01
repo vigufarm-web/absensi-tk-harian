@@ -7,6 +7,9 @@ const localDay=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta',year:'nu
 const dayLabel=day=>wibDay.format(dayDate(day));
 const dayDate=day=>new Date(day+'T00:00:00Z');
 const timeLabel=value=>value==null?'':wibTime.format(value);
+const checkoutDate=row=>row.outAt==null?null:localDay.format(row.outAt);
+const overnight=row=>row.outAt!=null && checkoutDate(row)!==row.day;
+export const checkoutLabel=row=>overnight(row)?`${timeLabel(row.outAt)} (${dayLabel(checkoutDate(row))})`:timeLabel(row.outAt);
 const excelTime=value=>{
   if (value==null) return null;
   const [hour,minute]=timeLabel(value).split(':').map(Number);
@@ -65,7 +68,8 @@ export function attendanceMatrix({from,to,today=localDay.format(Date.now()),rows
     const since=entry.registeredAt?localDay.format(entry.registeredAt):'';
     const cells=days.map(({day})=>{
       const row=entry.records.get(day);
-      if (row) return {status:row.complete?'complete':'partial',text:[timeLabel(row.inAt),timeLabel(row.outAt)].filter(Boolean).join('\n')};
+      if (row) return {status:row.complete?'complete':'partial',
+        text:[timeLabel(row.inAt),timeLabel(row.outAt),overnight(row)?'+1':''].filter(Boolean).join('\n')};
       const eligible=!onlyRecords && entry.status!=='inactive' && day<=today && day>=since;
       return eligible?{status:'absent',text:'0'}:{status:'outside',text:'—'};
     });
@@ -109,8 +113,8 @@ function reportContent({rows,from,to,filterText,roster,onlyRecords}) {
     scope:filterText};
 }
 
-function detailCells(row,date,time,duration) {
-  return [row.code,row.name,row.division,date(row.day),time(row.inAt),time(row.outAt),duration(workMinutes(row)),attendanceStatus(row),
+function detailCells(row,date,time,duration,checkout=checkoutLabel) {
+  return [row.code,row.name,row.division,date(row.day),time(row.inAt),checkout(row),duration(workMinutes(row)),attendanceStatus(row),
     activityLines(row).map(line=>line.text).join('\n')];
 }
 
@@ -124,7 +128,7 @@ export function createAttendanceWorkbook(Workbook,report) {
     const ws=workbook.addWorksheet(name,{views:[{state:'frozen',xSplit:grid?matrixColumns.length:0,ySplit:6}],
       pageSetup:{orientation:'landscape',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:'6:6'}});
     widths.forEach((width,i)=>{ws.getColumn(i+1).width=width;});
-    const note=grid?'0 merah: belum absen | 1 kuning: satu kali absen | 2 hijau: masuk dan keluar | –: di luar cakupan'
+    const note=grid?'Merah: 0 | Kuning: 1 scan | Hijau: lengkap | –: di luar cakupan | +1: keluar hari berikutnya'
       :`Hari masuk: ${report.rows.length}   |   Lengkap: ${complete}   |   Belum lengkap: ${report.rows.length-complete}`;
     const top=[company,title,period,scope,note];
     for (const [i,text] of top.entries()) {
@@ -168,19 +172,22 @@ export function createAttendanceWorkbook(Workbook,report) {
       target.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF'+style.color}};
       target.font={name:'Calibri',size:10,color:{argb:'FF'+style.ink}};
       target.alignment={horizontal:'center',vertical:'middle',wrapText:true};
+      if (cell.text.endsWith('\n+1')) grid.getRow(i+7).height=46;
     }
   }
   const totals=sheet('Ringkasan',summaryColumns,[16,37,22,16,16,18,19,14],summary.map(entry=>summaryCells(entry,excelDuration,days=>days)));
   totals.getColumn(7).numFmt='[h]:mm';
   totals.getColumn(8).numFmt='0.0';
   const details=sheet('Rincian',detailColumns,[16,37,22,18,19,19,18,28,56],
-    report.rows.map(row=>detailCells(row,dayDate,excelTime,excelDuration)));
+    report.rows.map(row=>detailCells(row,dayDate,excelTime,excelDuration,r=>overnight(r)?
+      new Date(`${checkoutDate(r)}T${timeLabel(r.outAt)}:00Z`):excelTime(r.outAt))));
   details.getColumn(4).numFmt='dd mmm yyyy';
   details.getColumn(5).numFmt='hh:mm';
   details.getColumn(6).numFmt='hh:mm';
   details.getColumn(7).numFmt='[h]:mm';
-  for (const [i,row] of report.rows.entries()) if (activityLines(row).some(line=>line.warning)) {
-    details.getCell(i+7,9).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFE59B'}};
+  for (const [i,row] of report.rows.entries()) {
+    if (overnight(row)) details.getCell(i+7,6).numFmt='dd/mm/yyyy hh:mm';
+    if (activityLines(row).some(line=>line.warning)) details.getCell(i+7,9).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFE59B'}};
   }
   return workbook;
 }
@@ -220,7 +227,7 @@ export function createAttendancePdf(Pdf,drawTable,report) {
         const y=data.cursor.y;
         doc.setTextColor('#'+dark).setFont('helvetica','bold').setFontSize(10).text(label,margin,y-3);
         if (grid) {
-          doc.setFont('helvetica','normal').setFontSize(8).text('0 merah: belum absen | Kuning: satu kali absen | Hijau: masuk dan keluar | –: di luar cakupan',
+          doc.setFont('helvetica','normal').setFontSize(8).text('Merah: 0 | Kuning: 1 scan | Hijau: lengkap | –: di luar cakupan | +1: keluar besoknya',
             width-margin,y-3,{align:'right'});
         }
       }
