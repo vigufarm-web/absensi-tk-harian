@@ -58,6 +58,9 @@ async function photoFor(file) {
 export async function startAdmin() {
   let state=null, rows=[], previewRange=null, reportVersion=0, map, circle, pin, locationDot, accuracyCircle;
   const officeForm=$('office-form'), reportForm=$('report-form'), login=$('login'), search=$('people-search');
+  const {lat:officeLat,lng:officeLng,radius:officeRadius,radiusSlider}=officeForm.elements;
+  const officeGps=$('find-office'), officeSave=$('save-office');
+  let officeBusy=false;
   const personDialog=$('person-dialog'), tagDialog=$('tag-dialog'), correctionDialog=$('correction-dialog');
   const registerDialog=$('register-dialog'), register=$('register'), preview=$('photo-preview');
   const closeRegister=$('close-register');
@@ -93,9 +96,7 @@ export async function startAdmin() {
         register.elements.division.add(new Option(name,name));
       }
     }
-    if (state.office) {
-      for (const key of ['lat','lng','radius']) officeForm.elements[key].value=state.office[key];
-    }
+    if (state.office && !officeBusy) setOfficeFields(state.office);
     drawPeople();
   }
   function noticeError(error) {
@@ -351,8 +352,7 @@ export async function startAdmin() {
 
   function drawOffice() {
     if (!map) return;
-    const value=key=>officeForm.elements[key].valueAsNumber;
-    const lat=value('lat'), lng=value('lng'), radius=value('radius');
+    const {lat,lng,radius}=officeValues();
     if (![lat,lng,radius].every(Number.isFinite)||Math.abs(lat)>90||Math.abs(lng)>180||radius<10||radius>2000) return;
     if (!circle) {
       circle=L.circle([lat,lng],{radius,color:'#186545',fillColor:'#36a674',fillOpacity:0.25}).addTo(map);
@@ -362,10 +362,17 @@ export async function startAdmin() {
       pin.setLatLng([lat,lng]);
     }
   }
+  function officeValues() {
+    return {lat:officeLat.valueAsNumber,lng:officeLng.valueAsNumber,radius:officeRadius.valueAsNumber};
+  }
   function setCenter(lat,lng) {
-    officeForm.elements.lat.value=lat.toFixed(7);
-    officeForm.elements.lng.value=lng.toFixed(7);
+    officeLat.value=lat.toFixed(7);
+    officeLng.value=lng.toFixed(7);
     drawOffice();
+  }
+  function setOfficeFields({lat,lng,radius}) {
+    officeRadius.value=radiusSlider.value=radius;
+    setCenter(lat,lng);
   }
   function showMap() {
     if (!map) {
@@ -376,43 +383,72 @@ export async function startAdmin() {
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
         maxZoom:19,attribution:'© OpenStreetMap contributors'
       }).addTo(map);
-      map.on('click',event=>setCenter(event.latlng.lat,event.latlng.lng));
+      map.on('click',event=>{
+        if (officeBusy) return;
+        setCenter(event.latlng.lat,event.latlng.lng);
+        status('office-status','Pusat baru belum disimpan.');
+      });
       drawOffice();
     }
     requestAnimationFrame(()=>map.invalidateSize());
   }
-  officeForm.addEventListener('input',drawOffice);
-  $('find-office').addEventListener('click',async event=>{
-    const b=event.currentTarget;
-    b.disabled=true;
+  officeForm.addEventListener('input',event=>{
+    if (event.target===radiusSlider) officeRadius.value=radiusSlider.value;
+    if (event.target===officeRadius && officeRadius.validity.valid) radiusSlider.value=officeRadius.value;
+    drawOffice();
+    status('office-status','Perubahan belum disimpan.');
+  });
+  function lockOffice(busy) {
+    officeBusy=busy;
+    for (const field of [officeGps,officeSave,officeLat,officeLng,officeRadius,radiusSlider]) field.disabled=busy;
+  }
+  async function saveOffice(fromGps=false) {
+    const result=await api('/api/admin/office',officeValues());
+    state.office=result.office;
+    setOfficeFields(state.office);
+    if (circle && !map.getBounds().contains(circle.getBounds())) {
+      map.fitBounds(circle.getBounds(),{maxZoom:18,padding:[24,24]});
+    }
+    status('office-status',`${fromGps?'Pusat GPS':'Area absensi'} tersimpan. Radius ${state.office.radius} m.`);
+  }
+  officeGps.addEventListener('click',async ()=>{
+    if (officeBusy || !officeRadius.reportValidity()) return;
+    lockOffice(true);
+    status('office-status','');
     status('gps-label','Mencari posisi perangkat…');
     try {
       const p=await positionOnce();
       const coords=[p.lat,p.lng];
-      map.setView(coords,18);
-      if (!locationDot) {
-        locationDot=L.circleMarker(coords,{radius:6,color:'#fff',fillOpacity:1,fillColor:'#2276de'}).addTo(map);
-        accuracyCircle=L.circle(coords,{radius:p.accuracy,color:'#2276de',fillOpacity:0.13}).addTo(map);
-      } else {
-        locationDot.setLatLng(coords);
-        accuracyCircle.setLatLng(coords).setRadius(p.accuracy);
+      if (map) {
+        map.setView(coords,18);
+        if (!locationDot) {
+          locationDot=L.circleMarker(coords,{radius:6,color:'#fff',fillOpacity:1,fillColor:'#2276de'}).addTo(map);
+          accuracyCircle=L.circle(coords,{radius:p.accuracy,color:'#2276de',fillOpacity:0.13}).addTo(map);
+        } else {
+          locationDot.setLatLng(coords);
+          accuracyCircle.setLatLng(coords).setRadius(p.accuracy);
+        }
       }
-      status('gps-label',`GPS ±${Math.round(p.accuracy)} m. Klik peta untuk memilih pusat area absensi.`);
-    } catch(error) { status('gps-label',error.message,true); }
-    finally { b.disabled=false; }
+      setCenter(p.lat,p.lng);
+      status('gps-label',`Akurasi GPS ±${Math.round(p.accuracy)} m.`);
+      status('office-status','Menyimpan pusat GPS…');
+      await saveOffice(true);
+    } catch(error) {
+      if (error.status===401) noticeError(error);
+      status('gps-label','');
+      status('office-status',`Area belum tersimpan. ${error.message}`,true);
+    } finally { lockOffice(false); }
   });
   officeForm.addEventListener('submit',async event=>{
     event.preventDefault();
-    const b=event.submitter;
-    b.disabled=true;
-    try {
-      const value=Object.fromEntries(['lat','lng','radius'].map(key=>[key,officeForm.elements[key].valueAsNumber]));
-      const r=await api('/api/admin/office',value);
-      state.office=r.office;
-      alert(`Area absensi radius ${r.office.radius} m tersimpan.`);
-      drawOffice();
-    } catch(error) { noticeError(error); }
-    finally { b.disabled=false; }
+    if (officeBusy) return;
+    lockOffice(true);
+    status('office-status','Menyimpan area…');
+    try { await saveOffice(); }
+    catch(error) {
+      if(error.status===401) noticeError(error);
+      status('office-status',error.message,true);
+    } finally { lockOffice(false); }
   });
 
   async function loadReport() {

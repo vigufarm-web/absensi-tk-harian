@@ -102,6 +102,7 @@ textarea { min-height: 4.3rem; resize: vertical; }
 .badge.active { color: var(--green); background: var(--green-light); }
 #office-map { height: clamp(17rem,47vh,28rem); border: 1px solid var(--line); border-radius: .6rem; background: #e4ece5; z-index: 0; }
 .geo-form { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.geo-form input[type=range] { padding-inline: 0; accent-color: var(--green); }
 .table-scroll { overflow: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; }
 th,td { padding: .55rem .7rem; border-bottom: 1px solid var(--line); white-space: nowrap; }

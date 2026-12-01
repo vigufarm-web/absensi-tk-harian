@@ -91,15 +91,17 @@
         <div id="people-list" class="people-list"></div>
       </section>
       <section class="panel" id="office-pane" hidden>
-        <div class="section-head"><div><p class="eyebrow">PENGATURAN LOKASI</p><h2>Area absensi kantor</h2></div><button type="button" class="outline" id="find-office">Posisi saya</button></div>
-        <p>Klik peta untuk menaruh pusat lingkaran, lalu atur radius dalam meter.</p>
+        <div class="section-head"><div><p class="eyebrow">PENGATURAN LOKASI</p><h2>Area absensi kantor</h2></div><button type="button" id="find-office">Simpan dari GPS</button></div>
+        <p>Gunakan GPS di lokasi kantor untuk menyimpan pusat. Geser radius untuk mengubah lebar lingkaran, lalu klik Simpan area.</p>
         <div id="office-map" aria-label="Peta pengaturan area kantor"></div>
         <p id="gps-label" class="muted" role="status"></p>
         <form id="office-form" class="form-grid geo-form">
           <label>Lintang<input name="lat" type="number" min="-90" max="90" step="any" required></label>
           <label>Bujur<input name="lng" type="number" min="-180" max="180" step="any" required></label>
           <label>Radius (meter)<input name="radius" type="number" min="10" max="2000" step="1" value="60" required></label>
-          <div class="wide action-row"><button type="submit">Simpan area</button></div>
+          <label class="wide">Perlebar atau perkecil area<input name="radiusSlider" type="range" min="10" max="2000" step="1" value="60"></label>
+          <div class="wide action-row"><button type="submit" id="save-office">Simpan area</button></div>
+          <p class="wide status" id="office-status" role="status"></p>
         </form>
       </section>
       <section class="panel" id="reports-pane" hidden>
