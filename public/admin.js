@@ -202,7 +202,7 @@ export async function startAdmin() {
     const host=$('tag-content');
     const tag=el('article',null,'nametag');
     const mark=el('div',null,'tag-info');
-    mark.append(el('p','VIGU FARM','eyebrow'),el('h2',r.name),el('p',r.division),el('strong',r.code));
+    mark.append(el('p','PT VIGU FARM INDONESIA','eyebrow'),el('h2',r.name),el('p',r.division),el('strong',r.code));
     const img=el('img');
     img.src=r.qr;
     img.alt='QR name tag ' + r.code;
