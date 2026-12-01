@@ -109,6 +109,7 @@ const typeByExt = { html:'text/html; charset=utf-8', css:'text/css; charset=utf-
 const staticFiles = new Map([
   ['/', 'public/index.html'], ['/admin', 'public/index.html'],
   ['/style.css', 'public/style.css'], ['/app.js', 'public/app.js'], ['/admin.js', 'public/admin.js'],
+  ['/cloud.js', 'public/cloud.js'], ['/cloud-config.js', 'public/cloud-config.js'],
   ['/vendor/jsQR.js', 'node_modules/jsqr/dist/jsQR.js'],
   ['/vendor/leaflet.js', 'node_modules/leaflet/dist/leaflet.js'],
   ['/vendor/leaflet.css', 'node_modules/leaflet/dist/leaflet.css'],

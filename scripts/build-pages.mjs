@@ -1,0 +1,33 @@
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+
+const out='dist';
+const url=String(process.env.SUPABASE_PROJECT_URL??'').trim().replace(/\/$/,'');
+const key=String(process.env.SUPABASE_PUBLISHABLE_KEY??'').trim();
+if (Boolean(url)!==Boolean(key)) throw new Error('Isi URL proyek dan publishable key bersama.');
+if (url && !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url)) throw new Error('URL proyek Supabase tidak valid.');
+if (key && !/^sb_publishable_[A-Za-z0-9_-]{16,}$/.test(key)) throw new Error('Gunakan publishable key. Secret key dilarang.');
+await mkdir(out+'/vendor',{recursive:true});
+await mkdir(out+'/admin',{recursive:true});
+for (const file of ['style.css','app.js','admin.js','cloud.js']) await cp('public/'+file,out+'/'+file);
+for (const file of ['leaflet.css','leaflet.js','images']) await cp('node_modules/leaflet/dist/'+file,out+'/vendor/'+file,{recursive:true});
+await cp('node_modules/jsqr/dist/jsQR.js',out+'/vendor/jsQR.js');
+await cp('node_modules/qrcode-generator/dist/qrcode.js',out+'/vendor/qrcode.js');
+for (const [packageName,file] of [['jsqr','LICENSE'],['leaflet','LICENSE']])
+  await cp(`node_modules/${packageName}/${file}`,`${out}/vendor/${packageName}-LICENSE.txt`);
+await cp('scripts/qrcode-generator-LICENSE.txt',out+'/vendor/qrcode-generator-LICENSE.txt');
+await writeFile(out+'/cloud-config.js',`export const cloud = ${JSON.stringify({pages:true,url,key})};\n`);
+await writeFile(out+'/.nojekyll','');
+const html=await readFile('public/index.html','utf8');
+const buildPage=admin=>{
+  const prefix=admin?'../':'./';
+  const csp=`default-src 'self'; script-src 'self'; connect-src 'self'${url?' '+url:''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; media-src 'self' blob:; base-uri 'none'; form-action 'self'`;
+  return html.replace('<meta charset="utf-8">',`<meta charset="utf-8">\n  <meta http-equiv="Content-Security-Policy" content="${csp}">`)
+    .replace('<body>',admin?'<body data-page="admin">':'<body data-page="home">')
+    .replaceAll(/\b(src|href)="\/(vendor\/[^"]+|style\.css|app\.js)"/g,(_,attr,file)=>`${attr}="${prefix}${file}"`)
+    .replace('<script type="module"',`<script src="${prefix}vendor/qrcode.js" defer></script>\n  <script type="module"`)
+    .replaceAll('href="/"',`href="${prefix}"`)
+    .replace('href="/admin"',`href="${prefix}admin/"`);
+};
+await writeFile(out+'/index.html',buildPage(false));
+await writeFile(out+'/admin/index.html',buildPage(true));
+console.log('GitHub Pages siap: '+(url?'penyimpanan terhubung melalui proyek yang disetel.':'mode pratinjau, database belum disetel.'));

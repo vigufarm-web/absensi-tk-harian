@@ -20,9 +20,25 @@ Butuh Node.js 24 atau lebih baru.
 5. Karyawan buka **Cek Absen**, scan name tag, lalu isi PIN. Periode 1–15 atau 16–akhir bulan dipilih otomatis. Periode sebelumnya juga dapat dibuka. Masuk tanpa keluar tampil sebagai **Belum lengkap**.
 6. Admin periksa catatan yang belum lengkap dan masukkan jam keluar serta alasan jika ada bukti. **Rekap** menyediakan unduh CSV yang bisa dibuka di Excel.
 
-## Hosting agar bisa dipakai HP
+## Publikasi GitHub Pages
 
-Repositori GitHub menyimpan kode. Aplikasi berjalan sebagai satu proses Node atau container Docker dengan volume persisten. GitHub Pages hanya cocok sebagai halaman tautan ke alamat aplikasi HTTPS.
+Tautan karyawan adalah [Absensi TK Harian](https://vigufarm-web.github.io/absensi-tk-harian/). Panel admin ada di [halaman admin](https://vigufarm-web.github.io/absensi-tk-harian/admin/). GitHub Pages menyajikan tampilan. Supabase menyimpan data dan memeriksa izin. Halaman tetap dalam mode pratinjau hingga koneksi disetel.
+
+1. Siapkan proyek Supabase privat. Jalankan [install.sql](supabase/install.sql) di SQL Editor. Migrasi membuat skema `absensi_tkh` tersendiri. Pengguna API tidak dapat membaca tabel secara langsung.
+2. Buat akun admin di **Authentication → Users**. Dari SQL Editor, daftarkan akun yang sudah ada:
+
+   ```sql
+   insert into absensi_tkh.admins(user_id)
+   select id from auth.users where email = 'EMAIL_ADMIN'
+   on conflict do nothing;
+   ```
+
+3. Di GitHub **Settings → Secrets and variables → Actions → Variables**, isi `SUPABASE_PROJECT_URL` dan `SUPABASE_PUBLISHABLE_KEY`. Hanya gunakan kunci berawalan `sb_publishable_`. Jangan simpan kunci secret atau kata sandi di GitHub.
+4. Jalankan workflow **Terbitkan GitHub Pages**. Buka panel admin, masuk dengan akun Supabase, lalu atur area absensi pada peta. Sesi admin disimpan dalam memori tab dan berakhir saat halaman dimuat ulang atau token kedaluwarsa.
+
+## Hosting mandiri (opsional)
+
+Aplikasi juga dapat berjalan sebagai satu proses Node atau container Docker dengan volume persisten.
 
 Contoh Docker. Buat satu volume persisten, lalu jalankan container di belakang reverse proxy HTTPS. Atur DNS dan ganti `absensi.example.com` dengan domain yang digunakan.
 

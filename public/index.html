@@ -42,6 +42,7 @@
           <strong>Daftar karyawan</strong><span>Kirim foto dan data untuk diperiksa admin.</span>
         </a>
       </nav>
+      <p class="panel task-panel status" id="connection-notice" tabindex="-1" hidden>Website sudah dibuka. Pendaftaran dan absensi aktif setelah penyimpanan privat terhubung.</p>
       <section id="daftar-panel" class="panel task-panel" hidden>
         <div class="section-head"><div><p class="eyebrow">PENDAFTARAN</p><h2>Daftar karyawan</h2></div>
           <a class="quiet-link" href="#">Tutup</a></div>
@@ -75,7 +76,9 @@
       <button type="button" class="outline" id="logout" hidden>Keluar</button></div>
     <section class="panel login-panel" id="login-panel">
       <h2>Masuk admin</h2>
+      <p class="status" id="cloud-admin-notice" hidden>Penyimpanan belum terhubung.</p>
       <form id="login" class="stack">
+        <label id="login-email" hidden>Email admin<input name="email" type="email" autocomplete="username"></label>
         <label>Kata sandi<input name="password" type="password" autocomplete="current-password" required></label>
         <button type="submit">Masuk</button>
         <p class="status" id="login-status" role="status"></p>

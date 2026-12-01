@@ -1,3 +1,5 @@
+import { cloudApi, cloudEnabled, cloudUnconfigured } from './cloud.js';
+
 export const $ = id => document.getElementById(id);
 export const el = (tag, text, cls) => {
   const node = document.createElement(tag);
@@ -7,6 +9,12 @@ export const el = (tag, text, cls) => {
 };
 
 export async function api(path, payload) {
+  if (cloudUnconfigured) {
+    if (path === '/api/public') return { divisions:['Pisang','Padi','Infra','GIS','Kantor & Gudang','Keamanan','Lainnya'] };
+    if (path === '/api/admin/state') throw Object.assign(new Error('Masuk sebagai admin.'), { status:401 });
+    throw new Error('Penyimpanan belum dihubungkan. Pendaftaran dan absensi belum aktif.');
+  }
+  if (cloudEnabled) return cloudApi(path,payload);
   const response = await fetch(path, payload === undefined ? {} : {
     method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(payload)
   });
@@ -74,6 +82,13 @@ function startPublic() {
   }).catch(error=>status('register-status',error.message,true));
 
   const register = $('register');
+  if (cloudUnconfigured) {
+    $('connection-notice').hidden=false;
+    for (const view of document.querySelectorAll('[data-view]')) view.addEventListener('click',event=>{
+      event.preventDefault();
+      $('connection-notice').focus();
+    });
+  }
   register.elements.photo.addEventListener('change',async ()=>{
     const file=register.elements.photo.files[0];
     $('photo-preview').hidden=true;
@@ -128,7 +143,7 @@ function startPublic() {
     status('scan-status','');
   }
   function route() {
-    view=location.hash.slice(1);
+    view=cloudUnconfigured?'':location.hash.slice(1);
     resetScan();
     $('daftar-panel').hidden=view!=='daftar';
     $('scan-panel').hidden=!['absensi','cek'].includes(view);
@@ -269,10 +284,12 @@ function startPublic() {
   route();
 }
 
-if (location.pathname==='/admin') {
+if (document.body.dataset.page==='admin' || location.pathname==='/admin') {
+  if (cloudUnconfigured) $('cloud-admin-notice').hidden=false;
+  if (cloudEnabled) { $('login-email').hidden=false; $('login-email').querySelector('input').required=true; }
   $('public-app').hidden=true;
   $('admin-app').hidden=false;
   $('admin-link').textContent='Beranda';
-  $('admin-link').href='/';
+  $('admin-link').href=document.body.dataset.page==='admin'?'../':'/';
   import('./admin.js').then(module=>module.startAdmin());
 } else startPublic();

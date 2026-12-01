@@ -1,4 +1,5 @@
 import { $,api,button,clock,el,formatDay,positionOnce,status } from './app.js';
+import { cloudEnabled } from './cloud.js';
 
 const labels={pending:'Menunggu verifikasi',active:'Aktif',returned:'Dikembalikan',inactive:'Nonaktif'};
 const close = dialog => button('Tutup',() => dialog.close(),'outline');
@@ -65,7 +66,7 @@ export async function startAdmin() {
     b.disabled=true;
     status('login-status','Memeriksa…');
     try {
-      await api('/api/admin/login',{password:login.elements.password.value});
+      await api('/api/admin/login',{email:login.elements.email.value,password:login.elements.password.value});
       login.reset();
       await load();
       status('login-status','');
@@ -123,7 +124,11 @@ export async function startAdmin() {
     const head=el('div',null,'section-head');
     head.append(el('h2',p.status==='pending'?'Verifikasi pendaftaran':'Data karyawan'),close(personDialog));
     const photo=el('img',null,'portrait');
-    photo.src=`/api/admin/person/${p.id}/photo`;
+    const photoPath=`/api/admin/person/${p.id}/photo`;
+    if (cloudEnabled) api(photoPath).then(data=>{photo.src=data.photo;}).catch(error=>{
+      if (personDialog.open) alert(error.message,true);
+    });
+    else photo.src=photoPath;
     photo.alt='Foto pendaftaran';
     const form=el('form',null,'form-grid');
     const name=input('name',p.name), division=el('select'), bank=input('bank',p.bank ?? '');
@@ -293,7 +298,8 @@ export async function startAdmin() {
     try {
       ({rows}=await api('/api/admin/report?'+new URLSearchParams({from,to})));
       previewRange={from,to};
-      $('export-csv').href='/api/admin/attendance.csv?'+new URLSearchParams(previewRange);
+      if (!cloudEnabled) $('export-csv').href='/api/admin/attendance.csv?'+new URLSearchParams(previewRange);
+      else $('export-csv').href='#';
       $('export-csv').hidden=false;
       drawReport();
       alert('');
@@ -302,6 +308,24 @@ export async function startAdmin() {
   reportForm.addEventListener('submit',event=>{event.preventDefault();loadReport();});
   reportFilter.addEventListener('change',drawReport);
   divisionFilter.addEventListener('change',drawReport);
+  $('export-csv').addEventListener('click',event=>{
+    if (!cloudEnabled || !previewRange) return;
+    event.preventDefault();
+    const cell=value=>{
+      let text=String(value??'');
+      if (/^[\s\u0000-\u001f]*[=+\-@]/.test(text)) text="'"+text;
+      return '"'+text.replaceAll('"','""')+'"';
+    };
+    const data=[['Kode','Nama','Divisi','Tanggal','Masuk WIB','Keluar WIB','Status'],
+      ...rows.map(r=>[r.code,r.name,r.division,r.day,clock(r.inAt),r.outAt==null?'':clock(r.outAt),
+        r.complete?(r.corrected?'Lengkap · koreksi admin':'Lengkap'):'Belum lengkap'])];
+    const url=URL.createObjectURL(new Blob(['\uFEFF',data.map(line=>line.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+    const link=el('a');
+    link.href=url;
+    link.download=`absensi-${previewRange.from}-${previewRange.to}.csv`;
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });
   function drawReport() {
     const filtered=rows.filter(r=>(!divisionFilter.value||r.division===divisionFilter.value) &&
       (!reportFilter.value||r.complete===(reportFilter.value==='closed')));
