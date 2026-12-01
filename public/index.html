@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#142b22">
+  <meta name="description" content="Pendaftaran dan absensi tenaga kerja harian VIGU Farm.">
+  <title>Absensi TK Harian · VIGU Farm</title>
+  <link rel="stylesheet" href="/vendor/leaflet.css">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/vendor/jsQR.js" defer></script>
+  <script src="/vendor/leaflet.js" defer></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap mastrow">
+      <a href="/" class="brand"><span class="brand-mark" aria-hidden="true">V</span><span>VIGU FARM<span>Operasional kebun</span></span></a>
+      <a href="/admin" class="head-link" id="admin-link">Panel admin</a>
+    </div>
+  </header>
+  <main id="public-app">
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow">TENAGA KERJA HARIAN</p>
+        <h1>Absensi TK Harian</h1>
+        <p id="today-label" class="hero-date"></p>
+      </div>
+    </section>
+    <div class="wrap public-content">
+      <nav class="quick-grid" aria-label="Menu absensi">
+        <a class="quick-card primary" href="#absensi" data-view="absensi">
+          <span class="menu-icon qr-icon" aria-hidden="true"></span>
+          <strong>Absensi</strong><span>Scan QR name tag untuk masuk atau keluar.</span>
+        </a>
+        <a class="quick-card" href="#cek" data-view="cek">
+          <span class="menu-icon check-icon" aria-hidden="true">✓</span>
+          <strong>Cek Absen</strong><span>Lihat hari hadir dan rincian per periode.</span>
+        </a>
+        <a class="quick-card" href="#daftar" data-view="daftar">
+          <span class="menu-icon" aria-hidden="true">+</span>
+          <strong>Daftar karyawan</strong><span>Kirim foto dan data untuk diperiksa admin.</span>
+        </a>
+      </nav>
+      <section id="daftar-panel" class="panel task-panel" hidden>
+        <div class="section-head"><div><p class="eyebrow">PENDAFTARAN</p><h2>Daftar karyawan</h2></div>
+          <a class="quiet-link" href="#">Tutup</a></div>
+        <form id="register" class="form-grid">
+          <label>Nama lengkap<input name="name" autocomplete="name" maxlength="100" required></label>
+          <label>Divisi<select name="division" required id="reg-division"><option value="">Pilih divisi</option></select></label>
+          <label class="wide">Foto dari HP<input name="photo" type="file" accept="image/*" capture="user" required></label>
+          <img id="photo-preview" class="portrait wide" alt="Pratinjau foto pendaftaran" hidden>
+          <div class="wide action-row"><button type="submit">Kirim pendaftaran</button></div>
+          <p class="wide status" id="register-status" role="status"></p>
+        </form>
+      </section>
+      <section id="scan-panel" class="panel task-panel" hidden>
+        <div class="section-head"><div><p class="eyebrow" id="scan-kicker">PEMINDAIAN QR</p><h2 id="scan-title">Absensi</h2></div>
+          <a class="quiet-link" href="#">Tutup</a></div>
+        <p id="scan-hint">Arahkan kamera ke QR pada name tag.</p>
+        <div id="camera-box" class="camera" hidden><video id="camera" autoplay muted playsinline aria-label="Kamera pemindai QR"></video><div class="finder" aria-hidden="true"></div></div>
+        <div class="action-row"><button type="button" id="start-scan">Buka kamera</button></div>
+        <form id="pin-form" class="form-grid" hidden>
+          <label>PIN Cek Absen<input type="password" name="pin" maxlength="6" minlength="6" pattern="[0-9]{6}" inputmode="numeric" autocomplete="off" required></label>
+          <label>Periode<select name="period"><option value="current">Periode ini</option><option value="previous">Periode sebelumnya</option></select></label>
+          <div class="wide action-row"><button type="submit">Tampilkan rekap</button></div>
+        </form>
+        <p id="scan-status" class="status" role="status"></p>
+        <div id="scan-result" class="result" hidden></div>
+      </section>
+    </div>
+  </main>
+  <main id="admin-app" class="wrap admin-content" hidden>
+    <div class="page-head"><div><p class="eyebrow">VIGU FARM</p><h1>Panel Absensi</h1></div>
+      <button type="button" class="outline" id="logout" hidden>Keluar</button></div>
+    <section class="panel login-panel" id="login-panel">
+      <h2>Masuk admin</h2>
+      <form id="login" class="stack">
+        <label>Kata sandi<input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">Masuk</button>
+        <p class="status" id="login-status" role="status"></p>
+      </form>
+    </section>
+    <div id="admin-dashboard" hidden>
+      <nav class="tabs" aria-label="Menu admin">
+        <button type="button" data-admin="people" aria-pressed="true">Karyawan</button>
+        <button type="button" data-admin="office" aria-pressed="false">Area absensi</button>
+        <button type="button" data-admin="reports" aria-pressed="false">Rekap</button>
+      </nav>
+      <p class="status" id="admin-status" role="status"></p>
+      <section class="panel" id="people-pane">
+        <div class="section-head">
+          <div><p class="eyebrow">PENDAFTARAN DAN NAME TAG</p><h2>Karyawan</h2></div>
+          <button type="button" id="refresh-people" class="outline">Muat ulang</button>
+        </div>
+        <div class="toolrow">
+          <label>Cari karyawan<input type="search" id="people-search" placeholder="Nama, kode, atau divisi"></label>
+          <label>Status<select id="people-filter"><option value="all">Semua</option><option value="pending">Menunggu verifikasi</option><option value="active">Aktif</option><option value="returned">Dikembalikan</option><option value="inactive">Nonaktif</option></select></label>
+        </div>
+        <div class="metric-grid" id="people-count"></div>
+        <div id="people-list" class="people-list"></div>
+      </section>
+      <section class="panel" id="office-pane" hidden>
+        <div class="section-head"><div><p class="eyebrow">PENGATURAN LOKASI</p><h2>Area absensi kantor</h2></div><button type="button" class="outline" id="find-office">Posisi saya</button></div>
+        <p>Klik peta untuk menaruh pusat lingkaran, lalu atur radius dalam meter.</p>
+        <div id="office-map" aria-label="Peta pengaturan area kantor"></div>
+        <p id="gps-label" class="muted" role="status"></p>
+        <form id="office-form" class="form-grid geo-form">
+          <label>Lintang<input name="lat" type="number" min="-90" max="90" step="any" required></label>
+          <label>Bujur<input name="lng" type="number" min="-180" max="180" step="any" required></label>
+          <label>Radius (meter)<input name="radius" type="number" min="10" max="2000" step="1" value="60" required></label>
+          <div class="wide action-row"><button type="submit">Simpan area</button></div>
+        </form>
+      </section>
+      <section class="panel" id="reports-pane" hidden>
+        <div class="section-head"><div><p class="eyebrow">JAM MASUK DAN KELUAR</p><h2>Rekap absensi</h2></div>
+          <a class="button outline" id="export-csv" hidden>Unduh CSV</a></div>
+        <form id="report-form" class="toolrow">
+          <label>Dari tanggal<input type="date" name="from" required></label>
+          <label>Sampai tanggal<input type="date" name="to" required></label>
+          <button type="submit">Tampilkan</button>
+        </form>
+        <div class="toolrow"><label>Divisi<select id="report-division"><option value="">Semua divisi</option></select></label>
+          <label>Status<select id="report-status-filter"><option value="">Semua status</option><option value="open">Belum lengkap</option><option value="closed">Lengkap</option></select></label></div>
+        <div id="report-metrics" class="metric-grid"></div>
+        <div class="table-scroll" id="report-table"></div>
+      </section>
+    </div>
+    <dialog id="person-dialog"><div id="person-content"></div></dialog>
+    <dialog id="tag-dialog"><div id="tag-content"></div></dialog>
+    <dialog id="correction-dialog"><div id="correction-content"></div></dialog>
+  </main>
+  <footer class="wrap footer"><span>PT Vigu Farm Indonesia</span><span>Waktu Indonesia Barat</span></footer>
+</body>
+</html>

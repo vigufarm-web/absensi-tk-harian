@@ -1,0 +1,46 @@
+# Absensi TK Harian · VIGU Farm
+
+Aplikasi pendaftaran dan absensi tenaga kerja harian. Karyawan memakai QR pada name tag. HP yang sama bisa dipakai bergantian.
+
+## Mulai di komputer
+
+Butuh Node.js 24 atau lebih baru.
+
+1. Jalankan `npm ci` dan `npm test`.
+2. Salin `.env.example` menjadi `.env`. Isi `ADMIN_PASSWORD` minimal 12 karakter. Kosongkan `APP_ORIGIN` dan pilih `HOST=127.0.0.1` untuk uji lokal.
+3. Jalankan `node --env-file=.env server.mjs`.
+4. Buka `http://127.0.0.1:3000/`. Panel admin ada di `/admin`.
+
+## Alur kerja
+
+1. Karyawan buka **Daftar karyawan**, isi nama dan divisi, lalu ambil foto.
+2. Admin buka **Karyawan**, periksa data dan isi nomor rekening. **Setujui dan buat QR** menampilkan name tag yang siap cetak dan PIN Cek Absen. Sampaikan PIN secara pribadi.
+3. Admin buka **Area absensi**. Gunakan **Posisi saya** untuk melihat posisi perangkat, klik peta untuk menentukan pusat, atur radius, lalu simpan.
+4. Karyawan buka **Absensi** dan scan QR. Jam pertama adalah masuk. Sebelum tiga jam, pemindaian ulang menampilkan waktu masuk. Tepat tiga jam atau lebih, pemindaian berikutnya mencatat keluar. Hari mengikuti WIB. Satu hari hanya punya satu pasangan masuk dan keluar.
+5. Karyawan buka **Cek Absen**, scan name tag, lalu isi PIN. Periode 1–15 atau 16–akhir bulan dipilih otomatis. Periode sebelumnya juga dapat dibuka. Masuk tanpa keluar tampil sebagai **Belum lengkap**.
+6. Admin periksa catatan yang belum lengkap dan masukkan jam keluar serta alasan jika ada bukti. **Rekap** menyediakan unduh CSV yang bisa dibuka di Excel.
+
+## Hosting agar bisa dipakai HP
+
+Repositori GitHub menyimpan kode. Aplikasi berjalan sebagai satu proses Node atau container Docker dengan volume persisten. GitHub Pages hanya cocok sebagai halaman tautan ke alamat aplikasi HTTPS.
+
+Contoh Docker. Buat satu volume persisten, lalu jalankan container di belakang reverse proxy HTTPS. Atur DNS dan ganti `absensi.example.com` dengan domain yang digunakan.
+
+```sh
+docker volume create absensi-tk-harian
+docker build -t absensi-tk-harian .
+docker run -d --name absensi-tk-harian --restart unless-stopped \
+  --env-file .env -p 127.0.0.1:3000:3000 \
+  -v absensi-tk-harian:/data absensi-tk-harian
+```
+
+Gunakan `APP_ORIGIN=https://absensi.example.com`, `HOST=0.0.0.0`, dan `DATA_DIR=/data` di `.env` produksi. Untuk Compose, jalankan satu replika dengan volume yang sama. SQLite menyimpan foto bersama data. Cadangkan dengan alat backup SQLite yang mendukung WAL, atau hentikan proses sebelum menyalin direktori data. Batasi akses volume dan cadangan ke admin.
+
+Sebelum membagikan link, uji Android dan iPhone dengan name tag hasil cetak. Coba di dalam, di tepi, dan di luar area. Sesuaikan radius setelah melihat ketelitian GPS di kantor.
+
+## Privasi dan batas
+
+- Nomor rekening tidak masuk QR, name tag, atau hasil scan. Foto dan rekap dibuka melalui PIN atau sesi admin. Kata sandi disimpan di pengaturan server. PIN awal hanya tampil saat aktivasi atau penggantian kartu.
+- QR yang difoto bisa dipakai orang lain dari area kantor selama aktif. GPS web membaca posisi perangkat dan bukan bukti identitas. Jika QR tersebar, admin dapat mengganti QR dan PIN dengan tetap mempertahankan kode karyawan.
+- Akses kamera dan GPS memerlukan HTTPS di HP. Browser dapat menolak posisi dekat batas atau saat akurasi rendah. Jam server dipakai untuk mencatat waktu dan batas tiga jam.
+- Sistem mencatat satu giliran per tanggal WIB. Penghitungan upah, nilai HK, dan sinkronisasi Payroll belum ditambahkan.

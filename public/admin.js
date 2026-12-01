@@ -1,0 +1,358 @@
+import { $,api,button,clock,el,formatDay,positionOnce,status } from './app.js';
+
+const labels={pending:'Menunggu verifikasi',active:'Aktif',returned:'Dikembalikan',inactive:'Nonaktif'};
+const close = dialog => button('Tutup',() => dialog.close(),'outline');
+
+function field(text, input) {
+  const label=el('label',text);
+  label.append(input);
+  return label;
+}
+function input(name,value='',type='text') {
+  const node=el('input');
+  Object.assign(node,{name,value,type});
+  return node;
+}
+function submit(text,mode) {
+  const b=el('button',text);
+  b.type='submit';
+  b.value=mode;
+  return b;
+}
+function metrics(container, values) {
+  container.replaceChildren();
+  for (const [number,label] of values) {
+    const metric=el('div',null,'metric');
+    metric.append(el('strong',number),el('span',label));
+    container.append(metric);
+  }
+}
+
+export async function startAdmin() {
+  let state=null, rows=[], previewRange=null, map, circle, pin, locationDot, accuracyCircle;
+  const officeForm=$('office-form'), reportForm=$('report-form'), login=$('login'), search=$('people-search');
+  const personDialog=$('person-dialog'), tagDialog=$('tag-dialog'), correctionDialog=$('correction-dialog');
+  const alert = (message,error=false)=>status('admin-status',message,error);
+  const reportFilter=$('report-status-filter'), divisionFilter=$('report-division');
+
+  async function load() {
+    state=await api('/api/admin/state');
+    $('admin-dashboard').hidden=false;
+    $('login-panel').hidden=true;
+    $('logout').hidden=false;
+    if (!reportForm.elements.from.value) {
+      reportForm.elements.from.value=state.period.from;
+      reportForm.elements.to.value=state.period.to;
+      for (const name of state.divisions) divisionFilter.add(new Option(name,name));
+    }
+    if (state.office) {
+      for (const key of ['lat','lng','radius']) officeForm.elements[key].value=state.office[key];
+    }
+    drawPeople();
+  }
+  function noticeError(error) {
+    if (error.status===401) {
+      $('admin-dashboard').hidden=true;
+      $('login-panel').hidden=false;
+      $('logout').hidden=true;
+      for (const dialog of [personDialog,tagDialog,correctionDialog]) if(dialog.open) dialog.close();
+      status('login-status','Sesi habis. Silakan masuk lagi.',true);
+    } else alert(error.message,true);
+  }
+  login.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const b=event.submitter;
+    b.disabled=true;
+    status('login-status','Memeriksa…');
+    try {
+      await api('/api/admin/login',{password:login.elements.password.value});
+      login.reset();
+      await load();
+      status('login-status','');
+    } catch(error) { status('login-status',error.message,true); }
+    finally { b.disabled=false; }
+  });
+  $('logout').addEventListener('click',async ()=>{
+    try { await api('/api/admin/logout',{}); location.reload(); }
+    catch(error) { noticeError(error); }
+  });
+  $('refresh-people').addEventListener('click',async ()=>{
+    try { await load(); alert('Daftar karyawan dimuat ulang.'); } catch(error) { noticeError(error); }
+  });
+  search.addEventListener('input',drawPeople);
+  $('people-filter').addEventListener('change',drawPeople);
+  for (const tab of document.querySelectorAll('[data-admin]')) tab.addEventListener('click',()=>{
+    for (const other of document.querySelectorAll('[data-admin]')) {
+      const selected=other===tab;
+      other.setAttribute('aria-pressed',String(selected));
+      $(other.dataset.admin+'-pane').hidden=!selected;
+    }
+    alert('');
+    if (tab.dataset.admin==='office') showMap();
+    if (tab.dataset.admin==='reports' && !previewRange) loadReport();
+  });
+
+  function drawPeople() {
+    if (!state) return;
+    metrics($('people-count'),[
+      [state.people.filter(p=>p.status==='pending').length,'Menunggu verifikasi'],
+      [state.people.filter(p=>p.status==='active').length,'Aktif']
+    ]);
+    const list=$('people-list');
+    list.replaceChildren();
+    const filter=$('people-filter').value, query=search.value.trim().toLowerCase();
+    const selected=state.people.filter(p=>(filter==='all'||p.status===filter) &&
+      `${p.name} ${p.code} ${p.division}`.toLowerCase().includes(query));
+    if (!selected.length) list.append(el('p','Belum ada karyawan pada daftar ini.','muted'));
+    for (const p of selected) {
+      const row=el('article',null,'person-row');
+      const info=el('div');
+      info.append(el('h3',p.name),el('p',`${p.code} · ${p.division}`,'muted'));
+      const actions=el('div',null,'action-row');
+      const badge=el('span',labels[p.status],`badge ${p.status}`);
+      actions.append(badge,button(p.status==='pending'?'Periksa':'Buka data',()=>editPerson(p),'outline'));
+      if (p.status==='active') actions.append(button('Name tag',()=>showTag(p.id).catch(noticeError)));
+      row.append(info,actions);
+      list.append(row);
+    }
+  }
+
+  function editPerson(p) {
+    const host=$('person-content');
+    host.replaceChildren();
+    const head=el('div',null,'section-head');
+    head.append(el('h2',p.status==='pending'?'Verifikasi pendaftaran':'Data karyawan'),close(personDialog));
+    const photo=el('img',null,'portrait');
+    photo.src=`/api/admin/person/${p.id}/photo`;
+    photo.alt='Foto pendaftaran';
+    const form=el('form',null,'form-grid');
+    const name=input('name',p.name), division=el('select'), bank=input('bank',p.bank ?? '');
+    name.required=true;
+    name.maxLength=100;
+    division.name='division';
+    for (const option of state.divisions) division.add(new Option(option,option,false,option===p.division));
+    bank.inputMode='numeric';
+    bank.maxLength=40;
+    const note=el('textarea');
+    note.name='note';
+    note.value=p.note ?? '';
+    note.maxLength=300;
+    const reviewed=input('reviewed','','checkbox');
+    const reviewLabel=field(' Saya sudah memeriksa data yang mirip',reviewed);
+    reviewLabel.prepend(reviewed);
+    reviewLabel.className='wide check-label';
+    const actions=el('div',null,'wide action-row');
+    if (p.status!=='active') actions.append(submit('Setujui dan buat QR','approve'));
+    actions.append(submit('Simpan isian','save'));
+    if (['pending','returned'].includes(p.status)) actions.append(submit('Kembalikan','return'));
+    const feedback=el('p',null,'wide status');
+    feedback.setAttribute('role','status');
+    form.append(field('Nama lengkap',name),field('Divisi',division),field('Nomor rekening',bank),
+      field('Catatan verifikasi',note),reviewLabel,actions,feedback);
+    if (p.status==='active') {
+      actions.append(button('Ganti QR dan PIN',async event=>{
+        if (!confirm('QR dan PIN lama akan berhenti berlaku. Buat pengganti sekarang?')) return;
+        event.currentTarget.disabled=true;
+        try {
+          const answer=await api(`/api/admin/person/${p.id}/rotate`,{});
+          personDialog.close();
+          await showTag(p.id,answer.pin);
+        } catch(error) { alert(error.message,true); if(personDialog.open) feedback.textContent=error.message; }
+        finally { const b=actions.querySelector('button:disabled'); if(b) b.disabled=false; }
+      },'outline'));
+      actions.append(button('Nonaktifkan',async event=>{
+        if (!confirm('Karyawan tidak dapat absen dengan QR ini setelah dinonaktifkan. Lanjutkan?')) return;
+        const b=event.currentTarget;
+        b.disabled=true;
+        try { await api(`/api/admin/person/${p.id}/deactivate`,{}); personDialog.close(); await load(); }
+        catch(error) { if(personDialog.open) feedback.textContent=error.message; else noticeError(error); }
+        finally { b.disabled=false; }
+      },'outline'));
+    }
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      const b=event.submitter;
+      const mode=b.value;
+      for (const action of actions.querySelectorAll('button')) action.disabled=true;
+      feedback.textContent='Menyimpan…';
+      try {
+        const response=await api(`/api/admin/person/${p.id}/edit`,{name:name.value,division:division.value,
+          bank:bank.value,note:note.value,reviewed:reviewed.checked,mode});
+        personDialog.close();
+        if (mode==='approve') await showTag(p.id,response.pin);
+        await load();
+        alert(mode==='approve'?'Karyawan aktif. Name tag siap dicetak.':'Data karyawan tersimpan.');
+      } catch(error) {
+        feedback.textContent=error.message;
+        feedback.classList.add('error');
+        if (!personDialog.open || error.status===401) noticeError(error);
+      } finally { for (const action of actions.querySelectorAll('button')) action.disabled=false; }
+    });
+    host.append(head,photo,form);
+    personDialog.showModal();
+  }
+
+  async function showTag(id,pinCode) {
+    const r=await api(`/api/admin/person/${id}/nametag`);
+    const host=$('tag-content');
+    const tag=el('article',null,'nametag');
+    const mark=el('div',null,'tag-info');
+    mark.append(el('p','VIGU FARM','eyebrow'),el('h2',r.name),el('p',r.division),el('strong',r.code));
+    const img=el('img');
+    img.src=r.qr;
+    img.alt='QR name tag ' + r.code;
+    tag.append(mark,img);
+    const title=el('div',null,'section-head print-hide');
+    title.append(el('h2','Name tag'),close(tagDialog));
+    host.replaceChildren(title,tag);
+    if (pinCode) {
+      const line=el('div',null,'pin-slip print-hide');
+      line.append(el('span','PIN awal Cek Absen'),el('strong',pinCode),el('p','Sampaikan PIN secara pribadi. PIN tidak ikut tercetak.'));
+      host.append(line);
+    }
+    const controls=el('div',null,'action-row print-hide');
+    controls.append(button('Cetak name tag',async()=>{
+      try { await img.decode(); window.print(); } catch { alert('QR belum siap untuk dicetak.',true); }
+    }));
+    host.append(controls);
+    tagDialog.showModal();
+  }
+  for (const [dialog,content] of [[personDialog,'person-content'],[tagDialog,'tag-content'],[correctionDialog,'correction-content']])
+    dialog.addEventListener('close',()=>$(content).replaceChildren());
+
+  function drawOffice() {
+    if (!map) return;
+    const value=key=>officeForm.elements[key].valueAsNumber;
+    const lat=value('lat'), lng=value('lng'), radius=value('radius');
+    if (![lat,lng,radius].every(Number.isFinite)||Math.abs(lat)>90||Math.abs(lng)>180||radius<10||radius>2000) return;
+    if (!circle) {
+      circle=L.circle([lat,lng],{radius,color:'#186545',fillColor:'#36a674',fillOpacity:0.25}).addTo(map);
+      pin=L.circleMarker([lat,lng],{radius:6,color:'#fff',weight:2,fillColor:'#186545',fillOpacity:1}).addTo(map);
+    } else {
+      circle.setLatLng([lat,lng]).setRadius(radius);
+      pin.setLatLng([lat,lng]);
+    }
+  }
+  function setCenter(lat,lng) {
+    officeForm.elements.lat.value=lat.toFixed(7);
+    officeForm.elements.lng.value=lng.toFixed(7);
+    drawOffice();
+  }
+  function showMap() {
+    if (!map) {
+      if (!window.L) return alert('Peta belum dapat dimuat.',true);
+      const office=state.office;
+      // Tampilan awal mengikuti area umum Marking Kebun. Area absen tetap kosong hingga admin menyimpan.
+      map=L.map('office-map').setView(office?[office.lat,office.lng]:[-7.12,109.05],office?18:13);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+        maxZoom:19,attribution:'© OpenStreetMap contributors'
+      }).addTo(map);
+      map.on('click',event=>setCenter(event.latlng.lat,event.latlng.lng));
+      drawOffice();
+    }
+    requestAnimationFrame(()=>map.invalidateSize());
+  }
+  officeForm.addEventListener('input',drawOffice);
+  $('find-office').addEventListener('click',async event=>{
+    const b=event.currentTarget;
+    b.disabled=true;
+    status('gps-label','Mencari posisi perangkat…');
+    try {
+      const p=await positionOnce();
+      const coords=[p.lat,p.lng];
+      map.setView(coords,18);
+      if (!locationDot) {
+        locationDot=L.circleMarker(coords,{radius:6,color:'#fff',fillOpacity:1,fillColor:'#2276de'}).addTo(map);
+        accuracyCircle=L.circle(coords,{radius:p.accuracy,color:'#2276de',fillOpacity:0.13}).addTo(map);
+      } else {
+        locationDot.setLatLng(coords);
+        accuracyCircle.setLatLng(coords).setRadius(p.accuracy);
+      }
+      status('gps-label',`GPS ±${Math.round(p.accuracy)} m. Klik peta untuk memilih pusat area absensi.`);
+    } catch(error) { status('gps-label',error.message,true); }
+    finally { b.disabled=false; }
+  });
+  officeForm.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const b=event.submitter;
+    b.disabled=true;
+    try {
+      const value=Object.fromEntries(['lat','lng','radius'].map(key=>[key,officeForm.elements[key].valueAsNumber]));
+      const r=await api('/api/admin/office',value);
+      state.office=r.office;
+      alert(`Area absensi radius ${r.office.radius} m tersimpan.`);
+      drawOffice();
+    } catch(error) { noticeError(error); }
+    finally { b.disabled=false; }
+  });
+
+  async function loadReport() {
+    const from=reportForm.elements.from.value,to=reportForm.elements.to.value;
+    if (!from||!to) return;
+    alert('Memuat rekap…');
+    try {
+      ({rows}=await api('/api/admin/report?'+new URLSearchParams({from,to})));
+      previewRange={from,to};
+      $('export-csv').href='/api/admin/attendance.csv?'+new URLSearchParams(previewRange);
+      $('export-csv').hidden=false;
+      drawReport();
+      alert('');
+    } catch(error) { noticeError(error); }
+  }
+  reportForm.addEventListener('submit',event=>{event.preventDefault();loadReport();});
+  reportFilter.addEventListener('change',drawReport);
+  divisionFilter.addEventListener('change',drawReport);
+  function drawReport() {
+    const filtered=rows.filter(r=>(!divisionFilter.value||r.division===divisionFilter.value) &&
+      (!reportFilter.value||r.complete===(reportFilter.value==='closed')));
+    metrics($('report-metrics'),[
+      [filtered.filter(r=>r.complete).length,'Hari hadir lengkap'],
+      [filtered.filter(r=>!r.complete).length,'Belum lengkap']
+    ]);
+    const dest=$('report-table');
+    dest.replaceChildren();
+    if (!filtered.length) return dest.append(el('p','Belum ada absensi pada pilihan ini.','muted'));
+    const table=el('table'), thead=el('thead'), headings=el('tr'), tbody=el('tbody');
+    for (const title of ['Tanggal','Karyawan','Divisi','Masuk','Keluar','Status','Tindakan'])
+      headings.append(el('th',title));
+    thead.append(headings);
+    for (const r of filtered) {
+      const tr=el('tr');
+      for (const value of [formatDay(r.day),`${r.name} · ${r.code}`,r.division,clock(r.inAt),clock(r.outAt),
+        r.complete?(r.corrected?'Lengkap · koreksi':'Lengkap'):'Belum lengkap']) tr.append(el('td',value));
+      const action=el('td');
+      if (!r.complete) action.append(button('Periksa',()=>editCorrection(r),'outline'));
+      tr.append(action);
+      tbody.append(tr);
+    }
+    table.append(thead,tbody);
+    dest.append(table);
+  }
+  function editCorrection(r) {
+    const host=$('correction-content');
+    const head=el('div',null,'section-head');
+    head.append(el('h2','Catat jam keluar'),close(correctionDialog));
+    const form=el('form',null,'stack'), time=input('time','','time'), reason=el('textarea'), message=el('p',null,'status');
+    time.required=true;
+    reason.required=true;
+    reason.maxLength=300;
+    message.setAttribute('role','status');
+    form.append(field('Jam keluar WIB',time),field('Alasan koreksi',reason),submit('Simpan koreksi','save'),message);
+    host.replaceChildren(head,el('p',`${r.name} · ${formatDay(r.day)} · Masuk ${clock(r.inAt)} WIB`),form);
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      const b=event.submitter;
+      b.disabled=true;
+      try {
+        await api('/api/admin/correction',{id:r.id,day:r.day,time:time.value,reason:reason.value});
+        correctionDialog.close();
+        await loadReport();
+        alert('Jam keluar dan alasan koreksi tersimpan.');
+      } catch(error) { message.textContent=error.message; message.classList.add('error'); }
+      finally { b.disabled=false; }
+    });
+    correctionDialog.showModal();
+  }
+  try { await load(); }
+  catch(error) { if (error.status!==401) status('login-status',error.message,true); }
+}
