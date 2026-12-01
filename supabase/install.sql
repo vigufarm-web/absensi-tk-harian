@@ -75,6 +75,9 @@ declare
   moment timestamptz := clock_timestamp();
   work_day date := (moment at time zone 'Asia/Jakarta')::date;
   from_day date; to_day date; anchor date;
+  report_month text := payload->>'month';
+  report_part text := payload->>'part';
+  duplicate_warning text;
   divisions text[] := array['Pisang','Padi','Infra','GIS','Kantor & Gudang','Keamanan','Lainnya'];
   person absensi_tkh.people%rowtype;
   attendance_row absensi_tkh.attendance%rowtype;
@@ -182,7 +185,15 @@ begin
 
   if operation in ('state','check') then
     anchor := date_trunc('month',work_day)::date;
-    if operation='check' and payload->'monthly'='true'::jsonb then
+    if operation='check' and (payload ? 'month' or payload ? 'part') then
+      if report_month is null or report_month !~ '^[1-9][0-9]{3}-(0[1-9]|1[0-2])$' or
+        report_part is null or report_part not in ('full','first','second') then
+        return absensi_tkh.fail(400,'Pilih bulan, tahun, dan periode yang valid.');
+      end if;
+      anchor := (report_month||'-01')::date;
+      from_day := case when report_part='second' then anchor+15 else anchor end;
+      to_day := case when report_part='first' then anchor+14 else (anchor+interval '1 month')::date-1 end;
+    elsif operation='check' and payload->'monthly'='true'::jsonb then
       if payload->'previous'='true'::jsonb then anchor := (anchor-interval '1 month')::date; end if;
       from_day := anchor;
       to_day := (anchor+interval '1 month')::date-1;
@@ -250,7 +261,7 @@ begin
     if person.status<>'active' then return absensi_tkh.fail(409,'Name tag hanya tersedia untuk karyawan aktif.'); end if;
     return jsonb_build_object('code',absensi_tkh.code(person.id),'name',person.name,'division',person.division,'card',person.card);
   elsif operation='deactivate' then
-    if person.status<>'active' then return absensi_tkh.fail(409,'Karyawan sudah tidak aktif.'); end if;
+    if person.status='inactive' then return absensi_tkh.fail(409,'Karyawan sudah diarsipkan.'); end if;
     update absensi_tkh.people set status='inactive',card=null,pin_hash=null where id=person.id;
     return jsonb_build_object('ok',true);
   elsif operation='rotate' then
@@ -272,10 +283,14 @@ begin
       return absensi_tkh.fail(409,'Pendaftaran yang dikembalikan harus disertai catatan.');
     end if;
     if mode_arg='approve' and person.status='active' then return absensi_tkh.fail(409,'Pendaftaran sudah disetujui.'); end if;
-    if mode_arg<>'return' and payload->'reviewed' is distinct from 'true'::jsonb and
-      exists(select 1 from absensi_tkh.people p where p.id<>person.id and p.status='active'
-        and ((bank_arg<>'' and p.bank=bank_arg) or lower(p.name)=lower(person_name))) then
-      return absensi_tkh.fail(409,'Nama atau rekening sudah dipakai. Periksa lalu tandai bahwa data mirip sudah ditinjau.');
+    if mode_arg<>'return' and payload->'reviewed' is distinct from 'true'::jsonb then
+      select trim(concat_ws(' ',
+        case when bool_or(lower(trim(p.name))=lower(person_name)) then 'Nama lengkap sama.' end,
+        case when bool_or(regexp_replace(trim(p.bank),'[ -]','','g')=nullif(bank_arg,'')) then 'Nomor rekening sama.' end))
+      into duplicate_warning from absensi_tkh.people p where p.id<>person.id;
+      if duplicate_warning<>'' then
+        return absensi_tkh.fail(409,duplicate_warning||' Periksa data karyawan, lalu tandai sudah diperiksa jika tetap ingin menyimpan.');
+      end if;
     end if;
     if mode_arg='approve' then
       pin_arg := absensi_tkh.pin();

@@ -12,13 +12,16 @@
     "build:pages": "node scripts/build-pages.mjs"
   },
   "dependencies": {
+    "exceljs": "4.4.0",
+    "jspdf": "4.2.1",
+    "jspdf-autotable": "5.0.9",
     "jsqr": "1.4.0",
     "leaflet": "1.9.4",
-    "qrcode": "1.5.4"
+    "qrcode": "1.5.4",
+    "qrcode-generator": "2.0.4"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1",
-    "pngjs": "5.0.0",
-    "qrcode-generator": "2.0.4"
+    "pngjs": "5.0.0"
   }
 }

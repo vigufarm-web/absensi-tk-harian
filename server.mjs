@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import QRCode from 'qrcode';
-import { locationStatus, nextScan, periodFor, THREE_HOURS, validPoint, workDate } from './cloudflare/rules.mjs';
+import { attendancePeriod, duplicatePeopleSql, duplicatePersonWarning, locationStatus, nextScan, periodFor, THREE_HOURS, validPoint, workDate } from './cloudflare/rules.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const divisionNames = ['Pisang', 'Padi', 'Infra', 'GIS', 'Kantor & Gudang', 'Keamanan', 'Lainnya'];
@@ -110,6 +110,12 @@ const staticFiles = new Map([
   ['/', 'public/index.html'], ['/admin', 'public/index.html'],
   ['/style.css', 'public/style.css'], ['/app.js', 'public/app.js'], ['/admin.js', 'public/admin.js'],
   ['/cloud.js', 'public/cloud.js'], ['/cloud-config.js', 'public/cloud-config.js'],
+  ['/period-controls.js','public/period-controls.js'], ['/period-rules.js','cloudflare/rules.mjs'],
+  ['/report-export.js','public/report-export.js'],
+  ['/qrcode-library.js','node_modules/qrcode-generator/dist/qrcode.mjs'],
+  ['/vendor/exceljs.min.js','node_modules/exceljs/dist/exceljs.min.js'],
+  ['/vendor/jspdf.umd.min.js','node_modules/jspdf/dist/jspdf.umd.min.js'],
+  ['/vendor/jspdf.plugin.autotable.min.js','node_modules/jspdf-autotable/dist/jspdf.plugin.autotable.min.js'],
   ['/vendor/jsQR.js', 'node_modules/jsqr/dist/jsQR.js'],
   ['/vendor/leaflet.js', 'node_modules/leaflet/dist/leaflet.js'],
   ['/vendor/leaflet.css', 'node_modules/leaflet/dist/leaflet.css'],
@@ -223,7 +229,9 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
         enforceLimit(`pin:${p.id}`,8,300_000);
         if (!same(pinHash(input.pin,p.pin_salt),p.pin_hash)) problem(403,'PIN Cek Absen tidak cocok.');
         limit.delete(`pin:${p.id}`);
-        const {from,to} = periodFor(workDate(now()),input.previous === true,input.monthly === true);
+        const dates=attendancePeriod(workDate(now()),input);
+        if (!dates) problem(400,'Pilih bulan, tahun, dan periode yang valid.');
+        const {from,to}=dates;
         const rows = db.prepare('SELECT day,in_at,out_at FROM attendance WHERE person_id=? AND day BETWEEN ? AND ? ORDER BY day')
           .all(p.id,from,to).map(rowView);
         const photo = db.prepare('SELECT photo FROM people WHERE id=?').get(p.id).photo;
@@ -294,8 +302,8 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
         }
         if (method === 'POST' && action === 'deactivate') {
           await body(req);
-          if (person.status !== 'active') problem(409,'Karyawan sudah tidak aktif.');
-          db.prepare("UPDATE people SET status='inactive',card=NULL,pin_salt=NULL,pin_hash=NULL WHERE id=?").run(id);
+          const result=db.prepare("UPDATE people SET status='inactive',card=NULL,pin_salt=NULL,pin_hash=NULL WHERE id=? AND status<>'inactive'").run(id);
+          if (!result.changes) problem(409,'Karyawan sudah diarsipkan.');
           return json(res,200,{ ok:true });
         }
         if (method === 'POST' && action === 'rotate') {
@@ -318,10 +326,9 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
             if (input.mode === 'return' && (current.status === 'active' || !note))
               problem(409,'Kembalikan pendaftaran yang belum aktif dengan catatan.');
             if (input.mode === 'approve' && current.status === 'active') problem(409,'Pendaftaran ini sudah disetujui.');
-            if (input.mode !== 'return') {
-              const similar = db.prepare("SELECT name FROM people WHERE id<>? AND status='active' AND ((bank<>'' AND bank=?) OR name=? COLLATE NOCASE)").get(id,bank,name);
-              if (similar && input.reviewed !== true)
-                problem(409,'Nama atau rekening sudah digunakan. Periksa lalu tandai bahwa data mirip sudah ditinjau.');
+            if (input.mode !== 'return' && input.reviewed !== true) {
+              const warning=duplicatePersonWarning(db.prepare(duplicatePeopleSql).get(name,bank,id));
+              if (warning) problem(409,warning);
             }
             if (input.mode === 'approve') {
               const newPin=makePin(), salt=newToken();

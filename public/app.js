@@ -1,4 +1,6 @@
 import { cloudApi, cloudEnabled, cloudUnconfigured, supabaseEnabled, workerEnabled } from './cloud.js';
+import { attendanceColumns, attendanceStatus, downloadAttendance } from './report-export.js';
+import { periodSelection, setPeriodFields, workDate } from './period-controls.js';
 
 export const $ = id => document.getElementById(id);
 export const el = (tag, text, cls) => {
@@ -32,24 +34,6 @@ const dayValue = day => new Date(day + 'T12:00:00+07:00');
 export const formatDay = day => dateWib.format(dayValue(day));
 export const clock = value => value == null ? '—' : timeWib.format(value);
 
-export const attendanceColumns=['Tanggal','Jam masuk WIB','Jam keluar WIB','Status'];
-export const attendanceCells=row=>[row.day,clock(row.inAt),row.outAt==null?'':clock(row.outAt),
-  row.complete?(row.corrected?'Lengkap · koreksi admin':'Lengkap'):'Belum lengkap'];
-
-export function downloadCsv(filename, rows) {
-  const cell=value=>{
-    let text=String(value??'');
-    if (/^[\s\u0000-\u001f]*[=+\-@]/.test(text)) text="'"+text;
-    return '"'+text.replaceAll('"','""')+'"';
-  };
-  const url=URL.createObjectURL(new Blob(['\uFEFF',rows.map(row=>row.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
-  const link=el('a');
-  link.href=url;
-  link.download=filename;
-  link.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
-}
-
 export function status(id, text, error = false) {
   const node = $(id);
   node.textContent = text;
@@ -61,6 +45,18 @@ export function button(text, onClick, cls) {
   b.type = 'button';
   b.addEventListener('click',onClick);
   return b;
+}
+
+export function reportTable(columns) {
+  const table=el('table'), thead=el('thead'), headings=el('tr'), tbody=el('tbody');
+  for (const title of columns) {
+    const header=el('th',title);
+    header.scope='col';
+    headings.append(header);
+  }
+  thead.append(headings);
+  table.append(thead,tbody);
+  return {table,tbody};
 }
 
 export function positionOnce() {
@@ -85,6 +81,7 @@ function startPublic() {
   }
 
   const video=$('camera'), start=$('start-scan'), pin=$('pin-form'), result=$('scan-result');
+  setPeriodFields(pin,workDate(Date.now()));
   const canvas=document.createElement('canvas'), context=canvas.getContext('2d',{willReadFrequently:true});
   const pattern=/^TKH1:[A-Za-z0-9_-]{32}$/;
   let stream, timer, generation=0, view='', card=null;
@@ -207,9 +204,7 @@ function startPublic() {
     submit.disabled=true;
     status('scan-status','Membuka rekap…');
     try {
-      const period=pin.elements.period.value;
-      const r=await api('/api/check',{card:selected,pin:pin.elements.pin.value,
-        monthly:period.endsWith('month'),previous:period.startsWith('previous')});
+      const r=await api('/api/check',{card:selected,pin:pin.elements.pin.value,...periodSelection(pin)});
       if (active!==generation) return;
       clearResult();
       const head=el('div',null,'result-head');
@@ -229,19 +224,29 @@ function startPublic() {
         metric.append(el('strong',n),el('span',label));
         totals.append(metric);
       }
-      const rows=el('ul',null,'days');
-      for (const row of r.rows) {
-        const item=el('li');
-        item.append(el('strong',formatDay(row.day)),el('span',`Masuk ${clock(row.inAt)} WIB · ${row.complete?'Keluar '+clock(row.outAt)+' WIB':'Belum absen keluar'}`));
-        rows.append(item);
-      }
-      if (!r.rows.length) rows.append(el('li','Belum ada absensi pada periode ini.'));
+      const records=el('div',null,'records table-scroll');
+      if (r.rows.length) {
+        const {table,tbody}=reportTable(attendanceColumns);
+        for (const row of r.rows) {
+          const tr=el('tr');
+          tr.append(...[formatDay(row.day),clock(row.inAt),clock(row.outAt),attendanceStatus(row)].map(value=>el('td',value)));
+          tbody.append(tr);
+        }
+        records.append(table);
+      } else records.append(el('p','Belum ada absensi pada periode ini.','muted'));
       const actions=el('div',null,'action-row');
-      if (r.rows.length) actions.append(button('Unduh absensi CSV',()=>downloadCsv(`absensi-${r.code}-${r.from}-${r.to}.csv`,[
-        ['Kode','Nama','Divisi',...attendanceColumns],...r.rows.map(row=>[r.code,r.name,r.division,...attendanceCells(row)])
-      ]),'outline'));
+      const person={code:r.code,name:r.name,division:r.division};
+      for (const [label,format] of [['Unduh Excel','xlsx'],['Unduh PDF','pdf']]) {
+        actions.append(button(label,async event=>{
+          const control=event.currentTarget;
+          control.disabled=true;
+          try { await downloadAttendance(format,{person,from:r.from,to:r.to,rows:r.rows.map(row=>({...row,...person}))}); }
+          catch(error) { if (active===generation) status('scan-status',error.message,true); }
+          finally { control.disabled=false; }
+        },'outline'));
+      }
       actions.append(button('Tutup hasil',resetScan,'outline'));
-      result.append(head,totals,rows,actions);
+      result.append(head,totals,records,actions);
       result.hidden=false;
       pin.reset();
       pin.hidden=true;

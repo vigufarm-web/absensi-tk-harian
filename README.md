@@ -17,8 +17,9 @@ Butuh Node.js 24 atau lebih baru.
 2. Setelah menyimpan pendaftaran, periksa data dan isi nomor rekening. **Setujui dan buat QR** membuka name tag berisi nama perusahaan, foto, nama karyawan, dan QR. Klik **Cetak name tag**. Sampaikan PIN Cek Absen secara pribadi. Gunakan **Ganti QR dan PIN** jika kartu perlu diganti. Riwayat absensi tetap tercatat pada kode karyawan yang sama.
 3. Dari lokasi kantor, buka **Area absensi** dan klik **Simpan dari GPS**. Aplikasi menyimpan pusat berdasarkan posisi perangkat. Geser lingkaran lewat pengatur radius atau isi jaraknya dalam meter, lalu pilih **Simpan area**. Pusat juga bisa dipilih dengan klik peta.
 4. Karyawan buka **Absensi** dan scan QR. Jam pertama adalah masuk. Sebelum tiga jam, pemindaian ulang menampilkan waktu masuk. Tepat tiga jam atau lebih, pemindaian berikutnya mencatat keluar. Hari mengikuti WIB. Satu hari hanya punya satu pasangan masuk dan keluar.
-5. Karyawan buka **Cek Absen**, scan name tag, lalu isi PIN. Pilih bulan ini, bulan lalu, atau periode gaji. Rekap menampilkan foto, jumlah hari tercatat masuk, dan jam masuk serta keluar. Masuk tanpa keluar tampil sebagai **Belum lengkap**. Rincian dapat diunduh sebagai CSV.
-6. Admin memilih bulan atau rentang tanggal di menu **Rekap**. Unduh ringkasan per karyawan atau rincian jam masuk dan keluar sebagai CSV yang bisa dibuka di Excel. Untuk catatan belum lengkap, masukkan jam keluar dan alasan jika ada bukti.
+5. Karyawan buka **Cek Absen**, scan name tag, lalu isi PIN. Pilih bulan, tahun, dan periode 1–15, 16–akhir bulan, atau sebulan penuh. Rekap menampilkan foto, jumlah hari masuk, dan tabel jam masuk serta keluar. Unduh hasil sebagai Excel (.xlsx) atau PDF.
+6. Di menu **Rekap**, admin dapat memilih periode atau rentang tanggal serta menyaring karyawan, divisi, dan status. File Excel dan PDF memuat ringkasan dan rincian harian sesuai filter. Untuk absensi belum lengkap, masukkan jam keluar dan alasan jika ada bukti.
+7. Saat verifikasi, nama lengkap atau nomor rekening yang cocok memunculkan peringatan. Setelah memeriksa data, admin dapat mengonfirmasi kecocokan dan melanjutkan. **Hapus karyawan** memindahkan data ke arsip, membatalkan QR, dan menyimpan riwayat absensi.
 
 ## Publikasi GitHub Pages
 

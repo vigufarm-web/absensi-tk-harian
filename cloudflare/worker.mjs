@@ -1,4 +1,4 @@
-import { locationStatus, periodFor, THREE_HOURS, validPoint, workDate } from './rules.mjs';
+import { attendancePeriod, bankMatchSql, duplicatePeopleSql, duplicatePersonWarning, locationStatus, nameMatchSql, periodFor, THREE_HOURS, validPoint, workDate } from './rules.mjs';
 
 const divisions=['Pisang','Padi','Infra','GIS','Kantor & Gudang','Keamanan','Lainnya'];
 const adminUsername='OJORA';
@@ -146,7 +146,9 @@ export function makeWorker(clock=Date.now) {
           await applyRate(db,`pin:${p.id}`,8,300_000,now);
           if (!equal(await signPin(env.PIN_SECRET,p.pin_salt,input.pin),p.pin_hash)) problem(403,'PIN Cek Absen tidak cocok.');
           await db.prepare('DELETE FROM limits WHERE key=?').bind(`pin:${p.id}`).run();
-          const {from,to}=periodFor(today,input.previous===true,input.monthly===true);
+          const dates=attendancePeriod(today,input);
+          if (!dates) problem(400,'Pilih bulan, tahun, dan periode yang valid.');
+          const {from,to}=dates;
           const r=await db.batch([
             db.prepare("SELECT photo FROM people WHERE id=? AND card=? AND pin_hash=? AND status='active'").bind(p.id,input.card,p.pin_hash),
             db.prepare('SELECT day,in_at,out_at FROM attendance WHERE person_id=? AND day BETWEEN ? AND ? ORDER BY day').bind(p.id,from,to)
@@ -261,8 +263,8 @@ export function makeWorker(clock=Date.now) {
           return reply({pin:next.code});
         }
         if (method==='POST' && action==='deactivate') {
-          const r=await db.prepare("UPDATE people SET status='inactive',card=NULL,pin_hash=NULL,pin_salt=NULL WHERE id=? AND status='active'").bind(id).run();
-          if (!r.meta.changes) problem(409,'Karyawan sudah tidak aktif.');
+          const r=await db.prepare("UPDATE people SET status='inactive',card=NULL,pin_hash=NULL,pin_salt=NULL,pending_key=NULL WHERE id=? AND status<>'inactive'").bind(id).run();
+          if (!r.meta.changes) problem(409,'Karyawan sudah diarsipkan.');
           return reply({ok:true});
         }
         if (method==='POST' && action==='edit') {
@@ -273,17 +275,20 @@ export function makeWorker(clock=Date.now) {
           if ((mode==='approve'||person.status==='active'||bank)&&!/^\d{5,30}$/.test(bank)) problem(400,'Isi rekening dengan 5–30 angka.');
           if (mode==='approve'&&person.status==='active') problem(409,'Pendaftaran sudah disetujui.');
           if (mode==='return'&&(!note||!['pending','returned'].includes(person.status))) problem(409,'Pendaftaran yang dikembalikan harus disertai catatan.');
-          if (mode!=='return'&&input.reviewed!==true&&await db.prepare(`SELECT id FROM people
-            WHERE id<>? AND status='active' AND ((bank<>'' AND bank=?) OR name=? COLLATE NOCASE)`).bind(id,bank,name).first())
-            problem(409,'Nama atau rekening sudah dipakai. Periksa lalu tandai bahwa data mirip sudah ditinjau.');
+          const checkDuplicates=mode!=='return'&&input.reviewed!==true;
+          const guard=`AND (?=0 OR NOT EXISTS(SELECT 1 FROM people WHERE id<>? AND (${nameMatchSql} OR ${bankMatchSql})))`;
+          const guardArgs=[Number(checkDuplicates),id,name,bank];
           const next=mode==='approve'?await makeCard(env.PIN_SECRET):null;
           const r=await (next
-            ? db.prepare("UPDATE people SET name=?,division=?,bank=?,note=?,status='active',card=?,pin_salt=?,pin_hash=?,pending_key=NULL WHERE id=? AND status=?")
-              .bind(name,div,bank,note,next.card,next.salt,next.hash,id,person.status)
-            : db.prepare('UPDATE people SET name=?,division=?,bank=?,note=?,status=? WHERE id=? AND status=? AND card IS ?')
-              .bind(name,div,bank,note,mode==='return'?'returned':person.status,id,person.status,person.card)
+            ? db.prepare(`UPDATE people SET name=?,division=?,bank=?,note=?,status='active',card=?,pin_salt=?,pin_hash=?,pending_key=NULL WHERE id=? AND status=? ${guard}`)
+              .bind(name,div,bank,note,next.card,next.salt,next.hash,id,person.status,...guardArgs)
+            : db.prepare(`UPDATE people SET name=?,division=?,bank=?,note=?,status=? WHERE id=? AND status=? AND card IS ? ${guard}`)
+              .bind(name,div,bank,note,mode==='return'?'returned':person.status,id,person.status,person.card,...guardArgs)
           ).run();
-          if (!r.meta.changes) problem(409,'Data baru berubah. Muat ulang daftar.');
+          if (!r.meta.changes) {
+            const warning=checkDuplicates && duplicatePersonWarning(await db.prepare(duplicatePeopleSql).bind(name,bank,id).first());
+            problem(409,warning||'Data baru berubah. Muat ulang daftar.');
+          }
           return reply({ok:true,pin:next?.code??null});
         }
         problem(404,'Halaman tidak ditemukan.');

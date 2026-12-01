@@ -13,7 +13,10 @@ if (key && !/^sb_publishable_[A-Za-z0-9_-]{16,}$/.test(key)) throw new Error('Gu
 await mkdir(out+'/vendor',{recursive:true});
 await mkdir(out+'/admin',{recursive:true});
 const assets=new Map();
-for (const file of ['style.css','app.js','admin.js','cloud.js']) assets.set(file,await readFile('public/'+file));
+for (const file of ['style.css','app.js','admin.js','cloud.js','period-controls.js','report-export.js'])
+  assets.set(file,await readFile('public/'+file));
+assets.set('period-rules.js',await readFile('cloudflare/rules.mjs'));
+assets.set('qrcode-library.js',await readFile('node_modules/qrcode-generator/dist/qrcode.mjs'));
 assets.set('cloud-config.js',`export const cloud = ${JSON.stringify({pages:true,url,key,worker})};\n`);
 const assetHash=createHash('sha256');
 for (const [file,content] of assets) assetHash.update(file+'\0').update(content).update('\0');
@@ -25,7 +28,14 @@ for (const [file,content] of assets) {
 }
 for (const file of ['leaflet.css','leaflet.js','images']) await cp('node_modules/leaflet/dist/'+file,out+'/vendor/'+file,{recursive:true});
 await cp('node_modules/jsqr/dist/jsQR.js',out+'/vendor/jsQR.js');
-await cp('node_modules/qrcode-generator/dist/qrcode.js',out+'/vendor/qrcode.js');
+for (const [name,file,license] of [
+  ['exceljs','exceljs.min.js','LICENSE'],
+  ['jspdf','jspdf.umd.min.js','LICENSE'],
+  ['jspdf-autotable','jspdf.plugin.autotable.min.js','LICENSE.txt']
+]) {
+  await cp(`node_modules/${name}/dist/${file}`,`${out}/vendor/${file}`);
+  await cp(`node_modules/${name}/${license}`,`${out}/vendor/${name}-LICENSE.txt`);
+}
 for (const [packageName,file] of [['jsqr','LICENSE'],['leaflet','LICENSE']])
   await cp(`node_modules/${packageName}/${file}`,`${out}/vendor/${packageName}-LICENSE.txt`);
 await cp('scripts/qrcode-generator-LICENSE.txt',out+'/vendor/qrcode-generator-LICENSE.txt');
@@ -41,7 +51,6 @@ const buildPage=admin=>{
       const folder=assets.has(file)?assetDir+'/':'';
       return `${attr}="${prefix}${folder}${file}"`;
     })
-    .replace('<script type="module"',`<script src="${prefix}vendor/qrcode.js" defer></script>\n  <script type="module"`)
     .replaceAll('href="/"',`href="${prefix}"`)
     .replace('href="/admin"',`href="${prefix}admin/"`);
 };

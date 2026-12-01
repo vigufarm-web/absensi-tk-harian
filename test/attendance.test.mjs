@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { after, before, test } from 'node:test';
 import { PNG } from 'pngjs';
 import { buildServer } from '../server.mjs';
-import { locationStatus, nextScan, periodFor, THREE_HOURS, workDate } from '../cloudflare/rules.mjs';
+import { locationStatus, monthRange, nextScan, periodFor, THREE_HOURS, workDate } from '../cloudflare/rules.mjs';
 
 const require=createRequire(import.meta.url);
 const jsQR=require('jsqr');
@@ -49,6 +49,9 @@ test('batas periode WIB dan batas waktu scan',()=>{
   assert.equal(periodFor('2028-02-16').to,'2028-02-29');
   assert.deepEqual(periodFor('2028-02-16',false,true),{from:'2028-02-01',to:'2028-02-29'});
   assert.deepEqual(periodFor('2026-01-01',true,true),{from:'2025-12-01',to:'2025-12-31'});
+  assert.deepEqual(monthRange('2028-02','second'),{from:'2028-02-16',to:'2028-02-29'});
+  assert.deepEqual(monthRange('2027-02','first'),{from:'2027-02-01',to:'2027-02-15'});
+  assert.equal(monthRange('2026-13','full'),null);
   assert.equal(nextScan({inAt:base},base+THREE_HOURS-1),'early');
   assert.equal(nextScan({inAt:base},base+THREE_HOURS),'out');
 });

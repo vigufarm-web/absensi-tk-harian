@@ -28,8 +28,11 @@ async function request(path, data, authenticated=false) {
   return value;
 }
 
-function makeNameTag({card,...info}) {
-  const qr=window.qrcode(0,'M');
+async function makeNameTag({card,...info}) {
+  if (typeof card!=='string' || !/^TKH1:[A-Za-z0-9_-]{32}$/.test(card))
+    problem(422,'Kode kartu belum tersedia. Muat ulang data karyawan.');
+  const {default:createQr}=await import('./qrcode-library.js');
+  const qr=createQr(0,'M');
   qr.addData(card);
   qr.make();
   return {...info,qr:qr.createDataURL(8,32)};

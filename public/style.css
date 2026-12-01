@@ -62,6 +62,11 @@ p { margin: .45rem 0 .9rem; }
 #report-summary:empty,#report-table:empty { display: none; }
 #report-summary,#report-table { margin-top: 1rem; }
 #report-summary h3,#report-table h3 { margin-bottom: .5rem; }
+.report-custom { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
+.report-filters { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.report-days { white-space: normal; min-width: 12rem; }
+#report-summary td:nth-child(n+4):nth-child(-n+6),.records td:nth-child(n+2):nth-child(-n+3) { font-variant-numeric: tabular-nums; }
+.records tbody tr:nth-child(even),#report-summary tbody tr:nth-child(even),#report-table tbody tr:nth-child(even) { background: #f6f9f6; }
 .wide { grid-column: 1 / -1; }
 label { display: flex; flex-direction: column; gap: .27rem; color: var(--ink); font-weight: 650; font-size: .925rem; }
 input,select,textarea { min-width: 0; width: 100%; min-height: 2.65rem; color: var(--ink); background: white; border: 1px solid #bac9c0; border-radius: .5rem; padding: .47rem .65rem; font-weight: 400; }
@@ -74,6 +79,7 @@ textarea { min-height: 4.3rem; resize: vertical; }
 .status { color: var(--green); margin: .45rem 0; }
 .status:empty { display: none; }
 .error { color: var(--danger); }
+.warning { color: #795119; }
 .camera { position: relative; width: min(100%,30rem); background: var(--ink); border-radius: .7rem; overflow: hidden; margin: .8rem 0; }
 .camera video { display: block; width: 100%; min-height: 12rem; max-height: 65dvh; object-fit: cover; }
 .finder { position: absolute; inset: 18% 25%; border: 2px dashed white; border-radius: .7rem; box-shadow: 0 0 0 100px #0003; pointer-events: none; }
@@ -81,8 +87,7 @@ textarea { min-height: 4.3rem; resize: vertical; }
 .result h3 { font-size: 1.45rem; }
 .result-head { display: flex; gap: 1rem; align-items: center; }
 .portrait { width: 5rem; height: 5rem; object-fit: cover; border: 1px solid var(--line); border-radius: .55rem; }
-.days { display: grid; gap: .4rem; padding: 0; list-style: none; }
-.days li { display: flex; align-items: baseline; justify-content: space-between; gap: .55rem; padding: .5rem .6rem; background: white; border-radius: .4rem; }
+.records { margin: .75rem 0; }
 .footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; margin-top: 2rem; padding-block: .9rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .87rem; }
 .admin-content { padding-top: 1.7rem; }
 .page-head { margin-bottom: 1.1rem; }
@@ -131,8 +136,8 @@ dialog .portrait { margin-top: .75rem; }
   .form-grid,.geo-form { grid-template-columns: 1fr; }
   #report-form { grid-template-columns: 1fr 1fr; }
   #report-form button { grid-column: span 2; }
+  .report-filters { grid-template-columns: 1fr; }
   .person-row { align-items: flex-start; flex-direction: column; }
-  .days li { flex-wrap: wrap; }
 }
 @media print {
   @page { size: A4; margin: 12mm; }
