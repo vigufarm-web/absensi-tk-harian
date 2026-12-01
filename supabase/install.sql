@@ -100,28 +100,6 @@ begin
   end if;
   if operation='public' then return jsonb_build_object('divisions',divisions); end if;
 
-  if operation='register' then
-    if coalesce(length(person_name),0) not between 1 and 100 or
-      not coalesce(division_arg=any(divisions),false) then
-      return absensi_tkh.fail(400,'Isi nama dan pilih divisi.');
-    end if;
-    if coalesce(length(photo_arg),0) not between 30 and 540023 or
-      photo_arg !~ '^data:image/jpeg;base64,/9j/[A-Za-z0-9+/]+={0,2}$' then
-      return absensi_tkh.fail(400,'Foto tidak valid. Ambil ulang dari HP.');
-    end if;
-    if not absensi_tkh.take_limit('registration',250,interval '1 hour',moment) then
-      return absensi_tkh.fail(429,'Batas pendaftaran sementara tercapai. Coba lagi nanti.');
-    end if;
-    select id into person_id_arg from absensi_tkh.people
-      where lower(name)=lower(person_name) and division=division_arg and photo=photo_arg and status='pending'
-      order by id limit 1;
-    if person_id_arg is null then
-      insert into absensi_tkh.people(name,division,photo) values(person_name,division_arg,photo_arg)
-        returning id into person_id_arg;
-    end if;
-    return jsonb_build_object('registration',replace(absensi_tkh.code(person_id_arg),'VIG-','DFT-'),'status','pending');
-  end if;
-
   if operation in ('scan','check') then
     if card_arg is null or card_arg !~ '^TKH1:[A-Za-z0-9_-]{32}$' then
       return absensi_tkh.fail(404,'QR tidak dikenali.');
@@ -178,6 +156,28 @@ begin
     end if;
   elsif actor_id is null or not exists(select 1 from absensi_tkh.admins where user_id=actor_id) then
     return absensi_tkh.fail(401,'Masuk sebagai admin Absensi TK Harian.');
+  end if;
+
+  if operation='register' then
+    if coalesce(length(person_name),0) not between 1 and 100 or
+      not coalesce(division_arg=any(divisions),false) then
+      return absensi_tkh.fail(400,'Isi nama dan pilih divisi.');
+    end if;
+    if coalesce(length(photo_arg),0) not between 30 and 540023 or
+      photo_arg !~ '^data:image/jpeg;base64,/9j/[A-Za-z0-9+/]+={0,2}$' then
+      return absensi_tkh.fail(400,'Foto tidak valid. Ambil ulang dari HP.');
+    end if;
+    if not absensi_tkh.take_limit('registration',250,interval '1 hour',moment) then
+      return absensi_tkh.fail(429,'Batas pendaftaran sementara tercapai. Coba lagi nanti.');
+    end if;
+    select id into person_id_arg from absensi_tkh.people
+      where lower(name)=lower(person_name) and division=division_arg and photo=photo_arg and status='pending'
+      order by id limit 1;
+    if person_id_arg is null then
+      insert into absensi_tkh.people(name,division,photo) values(person_name,division_arg,photo_arg)
+        returning id into person_id_arg;
+    end if;
+    return jsonb_build_object('registration',replace(absensi_tkh.code(person_id_arg),'VIG-','DFT-'),'status','pending');
   end if;
 
   if operation in ('state','check') then

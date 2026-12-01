@@ -29,10 +29,32 @@ function metrics(container, values) {
   }
 }
 
+async function photoFor(file) {
+  if (!file || file.size > 20 * 1024 * 1024) throw Error('Pilih foto berukuran maksimal 20 MB.');
+  const url=URL.createObjectURL(file);
+  try {
+    const image=new Image();
+    image.src=url;
+    try { await image.decode(); }
+    catch { throw Error('Foto tidak bisa dibaca. Pilih foto lain.'); }
+    const scale=Math.min(1,760/Math.max(image.width,image.height));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(image.width*scale));
+    canvas.height=Math.max(1,Math.round(image.height*scale));
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='#fff';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    return canvas.toDataURL('image/jpeg',0.82);
+  } finally { URL.revokeObjectURL(url); }
+}
+
 export async function startAdmin() {
   let state=null, rows=[], previewRange=null, map, circle, pin, locationDot, accuracyCircle;
   const officeForm=$('office-form'), reportForm=$('report-form'), login=$('login'), search=$('people-search');
   const personDialog=$('person-dialog'), tagDialog=$('tag-dialog'), correctionDialog=$('correction-dialog');
+  const registerDialog=$('register-dialog'), register=$('register'), preview=$('photo-preview');
+  const closeRegister=$('close-register');
   const alert = (message,error=false)=>status('admin-status',message,error);
   const reportFilter=$('report-status-filter'), divisionFilter=$('report-division');
 
@@ -44,7 +66,10 @@ export async function startAdmin() {
     if (!reportForm.elements.from.value) {
       reportForm.elements.from.value=state.period.from;
       reportForm.elements.to.value=state.period.to;
-      for (const name of state.divisions) divisionFilter.add(new Option(name,name));
+      for (const name of state.divisions) {
+        divisionFilter.add(new Option(name,name));
+        register.elements.division.add(new Option(name,name));
+      }
     }
     if (state.office) {
       for (const key of ['lat','lng','radius']) officeForm.elements[key].value=state.office[key];
@@ -56,7 +81,7 @@ export async function startAdmin() {
       $('admin-dashboard').hidden=true;
       $('login-panel').hidden=false;
       $('logout').hidden=true;
-      for (const dialog of [personDialog,tagDialog,correctionDialog]) if(dialog.open) dialog.close();
+      for (const dialog of [registerDialog,personDialog,tagDialog,correctionDialog]) if(dialog.open) dialog.close();
       status('login-status','Sesi habis. Silakan masuk lagi.',true);
     } else alert(error.message,true);
   }
@@ -82,6 +107,52 @@ export async function startAdmin() {
   });
   $('refresh-people').addEventListener('click',async ()=>{
     try { await load(); alert('Daftar karyawan dimuat ulang.'); } catch(error) { noticeError(error); }
+  });
+  $('add-person').addEventListener('click',()=>registerDialog.showModal());
+  closeRegister.addEventListener('click',()=>registerDialog.close());
+  registerDialog.addEventListener('cancel',event=>{
+    if (closeRegister.disabled) event.preventDefault();
+  });
+  register.elements.photo.addEventListener('change',async ()=>{
+    const file=register.elements.photo.files[0];
+    preview.hidden=true;
+    preview.removeAttribute('src');
+    status('register-status','');
+    if (!file) return;
+    try {
+      const photo=await photoFor(file);
+      if (register.elements.photo.files[0]!==file) return;
+      preview.src=photo;
+      preview.hidden=false;
+    } catch (error) {
+      if (register.elements.photo.files[0]===file) status('register-status',error.message,true);
+    }
+  });
+  register.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const submit=event.submitter;
+    submit.disabled=closeRegister.disabled=true;
+    status('register-status','Menyimpan pendaftaran…');
+    try {
+      const {name,division,photo}=register.elements;
+      const result=await api('/api/admin/register',{name:name.value,division:division.value,photo:await photoFor(photo.files[0])});
+      register.reset();
+      preview.hidden=true;
+      preview.removeAttribute('src');
+      status('register-status','');
+      registerDialog.close();
+      search.value='';
+      $('people-filter').value='pending';
+      const saved=`Pendaftaran ${result.registration} tersimpan dan siap diverifikasi.`;
+      try { await load(); alert(saved); }
+      catch (error) {
+        if (error.status===401) noticeError(error);
+        else alert(`${saved} Muat ulang daftar karyawan.`,true);
+      }
+    } catch (error) {
+      if (error.status===401) noticeError(error);
+      else status('register-status',error.message,true);
+    } finally { submit.disabled=closeRegister.disabled=false; }
   });
   search.addEventListener('input',drawPeople);
   $('people-filter').addEventListener('change',drawPeople);

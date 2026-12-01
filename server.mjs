@@ -211,20 +211,6 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
         return;
       }
       if (method === 'GET' && path === '/api/public') return json(res,200,{ divisions:divisionNames });
-      if (method === 'POST' && path === '/api/register') {
-        enforceLimit(`register:${ip}`,120,600_000);
-        const p = await body(req);
-        const name = shortText(p.name,100,'Nama');
-        const division = checkDivision(p.division);
-        const image = jpeg(p.photo);
-        const id = tx(() => {
-          const existing = db.prepare("SELECT id FROM people WHERE status='pending' AND name=? COLLATE NOCASE AND division=? AND photo=?")
-            .get(name,division,image);
-          return existing?.id ?? Number(db.prepare('INSERT INTO people(name,division,photo,registered_at) VALUES(?,?,?,?)')
-            .run(name,division,image,now()).lastInsertRowid);
-        });
-        return json(res,201,{ registration:`DFT-${String(id).padStart(6,'0')}`, status:'pending' });
-      }
       if (method === 'POST' && path === '/api/attendance') {
         enforceLimit(`scan:${ip}`,240,60_000);
         return json(res,200,scan(await body(req)));
@@ -260,6 +246,20 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
       const session = token && sha(token).toString('hex');
       if (!session || !db.prepare('SELECT token FROM sessions WHERE token=? AND expires>?').get(session,now()))
         problem(401,'Masuk sebagai admin.');
+      if (method === 'POST' && path === '/api/admin/register') {
+        enforceLimit(`register:${ip}`,120,600_000);
+        const p = await body(req);
+        const name = shortText(p.name,100,'Nama');
+        const division = checkDivision(p.division);
+        const image = jpeg(p.photo);
+        const id = tx(() => {
+          const existing = db.prepare("SELECT id FROM people WHERE status='pending' AND name=? COLLATE NOCASE AND division=? AND photo=?")
+            .get(name,division,image);
+          return existing?.id ?? Number(db.prepare('INSERT INTO people(name,division,photo,registered_at) VALUES(?,?,?,?)')
+            .run(name,division,image,now()).lastInsertRowid);
+        });
+        return json(res,201,{ registration:`DFT-${String(id).padStart(6,'0')}`, status:'pending' });
+      }
       if (method === 'GET' && path === '/api/admin/state') {
         const people = db.prepare('SELECT id,name,division,bank,status,note,registered_at FROM people ORDER BY id DESC').all();
         return json(res,200,{ people:people.map(p=>({...p,...publicPerson(p)})), office:office() ?? null,

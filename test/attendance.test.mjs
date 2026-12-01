@@ -63,11 +63,14 @@ test('alur dari pendaftaran, QR, HP bersama, absensi, PIN, dan rekap',async()=>{
   assert.equal((await fetch(url+'/')).status,200);
   assert.equal((await fetch(url+'/vendor/jsQR.js')).status,200);
   const names=['Pekerja Uji Satu','Pekerja Uji Dua'];
-  for (const name of names)
-    assert.equal((await value('/api/register',{name,division:'Pisang',photo},false,201)).status,'pending');
+  const registration={name:names[0],division:'Pisang',photo};
+  await value('/api/register',registration,false,404);
+  await value('/api/admin/register',registration,false,401);
   const login=await req('/api/admin/login',{password});
   assert.equal(login.status,200);
   session=login.headers.get('set-cookie').split(';')[0];
+  for (const name of names)
+    assert.equal((await value('/api/admin/register',{...registration,name},true,201)).status,'pending');
   const state=await value('/api/admin/state',undefined,true);
   const ids=names.map(name=>state.people.find(p=>p.name===name).id);
   const two=[];

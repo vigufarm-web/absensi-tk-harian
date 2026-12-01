@@ -7,7 +7,7 @@ export const cloudUnconfigured=cloud.pages && !cloudEnabled;
 let adminToken=null;
 
 const routes={
-  '/api/public':'public', '/api/register':'register', '/api/attendance':'scan', '/api/check':'check',
+  '/api/public':'public', '/api/admin/register':'register', '/api/attendance':'scan', '/api/check':'check',
   '/api/admin/state':'state','/api/admin/office':'office','/api/admin/report':'report',
   '/api/admin/correction':'correction'
 };

@@ -136,19 +136,6 @@ export function makeWorker(clock=Date.now) {
           await db.prepare('SELECT slot FROM office LIMIT 1').first();
           return reply({divisions});
         }
-        if (method==='POST' && path==='/api/register') {
-          const input=await parseBody(request), name=label(input.name,100,'nama'), div=division(input.division), photo=jpeg(input.photo);
-          const key=await digest(JSON.stringify([name.toLowerCase(),div,photo]));
-          const existing=await db.prepare("SELECT id FROM people WHERE pending_key=?").bind(key).first();
-          if (existing) return reply({registration:`DFT-${String(existing.id).padStart(6,'0')}`,status:'pending'},201);
-          const ip=await digest(env.PIN_SECRET+(request.headers.get('CF-Connecting-IP')??'unknown'));
-          await applyRate(db,`reg:${ip}`,40,oneHour,now);
-          await applyRate(db,'registration',120,24*oneHour,now);
-          const person=await db.prepare(`INSERT INTO people(name,division,photo,registered_at,pending_key)
-            VALUES(?,?,?,?,?) ON CONFLICT(pending_key) DO UPDATE SET pending_key=excluded.pending_key RETURNING id`)
-            .bind(name,div,photo,now,key).first();
-          return reply({registration:`DFT-${String(person.id).padStart(6,'0')}`,status:'pending'},201);
-        }
         if (method==='POST' && path==='/api/attendance') return reply(await scan(db,await parseBody(request),now));
         if (method==='POST' && path==='/api/check') {
           const input=await parseBody(request);
@@ -190,6 +177,19 @@ export function makeWorker(clock=Date.now) {
         const hash=supplied&&await digest(supplied);
         if (!hash||!await db.prepare('SELECT token FROM sessions WHERE token=? AND expires>?').bind(hash,now).first())
           problem(401,'Masuk sebagai admin.');
+        if (method==='POST' && path==='/api/admin/register') {
+          const input=await parseBody(request), name=label(input.name,100,'nama'), div=division(input.division), photo=jpeg(input.photo);
+          const key=await digest(JSON.stringify([name.toLowerCase(),div,photo]));
+          const existing=await db.prepare("SELECT id FROM people WHERE pending_key=?").bind(key).first();
+          if (existing) return reply({registration:`DFT-${String(existing.id).padStart(6,'0')}`,status:'pending'},201);
+          const ip=await digest(env.PIN_SECRET+(request.headers.get('CF-Connecting-IP')??'unknown'));
+          await applyRate(db,`reg:${ip}`,40,oneHour,now);
+          await applyRate(db,'registration',120,24*oneHour,now);
+          const person=await db.prepare(`INSERT INTO people(name,division,photo,registered_at,pending_key)
+            VALUES(?,?,?,?,?) ON CONFLICT(pending_key) DO UPDATE SET pending_key=excluded.pending_key RETURNING id`)
+            .bind(name,div,photo,now,key).first();
+          return reply({registration:`DFT-${String(person.id).padStart(6,'0')}`,status:'pending'},201);
+        }
         if (method==='POST' && path==='/api/admin/logout') {
           await db.prepare('DELETE FROM sessions WHERE token=?').bind(hash).run();
           return reply({ok:true});

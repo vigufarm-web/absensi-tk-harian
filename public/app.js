@@ -56,32 +56,8 @@ export function positionOnce() {
   });
 }
 
-async function photoFor(file) {
-  if (!file || file.size > 20 * 1024 * 1024) throw Error('Ambil foto berukuran maksimal 20 MB.');
-  const url = URL.createObjectURL(file);
-  try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    const scale = Math.min(1,760/Math.max(image.width,image.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(image.width * scale);
-    canvas.height = Math.round(image.height * scale);
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle='#fff';
-    ctx.fillRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(image,0,0,canvas.width,canvas.height);
-    return canvas.toDataURL('image/jpeg',0.82);
-  } finally { URL.revokeObjectURL(url); }
-}
-
 function startPublic() {
   $('today-label').textContent = dayWib.format(Date.now()) + ' · WIB';
-  api('/api/public').then(config=>{
-    for (const d of config.divisions) $('reg-division').add(new Option(d,d));
-  }).catch(error=>status('register-status',error.message,true));
-
-  const register = $('register');
   if (cloudUnconfigured) {
     $('connection-notice').hidden=false;
     for (const view of document.querySelectorAll('[data-view]')) view.addEventListener('click',event=>{
@@ -89,33 +65,6 @@ function startPublic() {
       $('connection-notice').focus();
     });
   }
-  register.elements.photo.addEventListener('change',async ()=>{
-    const file=register.elements.photo.files[0];
-    $('photo-preview').hidden=true;
-    $('photo-preview').removeAttribute('src');
-    if (file) try {
-      const photo=await photoFor(file);
-      if (register.elements.photo.files[0]!==file) return;
-      $('photo-preview').src=photo;
-      $('photo-preview').hidden=false;
-      status('register-status','');
-    } catch { status('register-status','Foto tidak bisa dibaca. Ambil ulang.',true); }
-  });
-  register.addEventListener('submit',async event=>{
-    event.preventDefault();
-    const submit=event.submitter;
-    submit.disabled=true;
-    status('register-status','Mengirim pendaftaran…');
-    try {
-      const photo=await photoFor(register.elements.photo.files[0]);
-      const r=await api('/api/register',{name:register.elements.name.value,division:register.elements.division.value,photo});
-      register.reset();
-      $('photo-preview').hidden=true;
-      $('photo-preview').removeAttribute('src');
-      status('register-status',`Pendaftaran ${r.registration} terkirim. Menunggu verifikasi admin.`);
-    } catch (error) { status('register-status',error.message,true); }
-    finally { submit.disabled=false; }
-  });
 
   const video=$('camera'), start=$('start-scan'), pin=$('pin-form'), result=$('scan-result');
   const canvas=document.createElement('canvas'), context=canvas.getContext('2d',{willReadFrequently:true});
@@ -145,7 +94,6 @@ function startPublic() {
   function route() {
     view=cloudUnconfigured?'':location.hash.slice(1);
     resetScan();
-    $('daftar-panel').hidden=view!=='daftar';
     $('scan-panel').hidden=!['absensi','cek'].includes(view);
     $('scan-title').textContent=view==='cek'?'Cek Absen':'Absensi';
     $('scan-hint').textContent=view==='cek'?
@@ -154,9 +102,10 @@ function startPublic() {
       if (link.dataset.view===view) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
     }
-    const panel=view==='daftar'?$('daftar-panel'):!$('scan-panel').hidden?$('scan-panel'):null;
-    panel?.scrollIntoView({block:'nearest'});
-    if (['absensi','cek'].includes(view)) openCamera();
+    if (!$('scan-panel').hidden) {
+      $('scan-panel').scrollIntoView({block:'nearest'});
+      openCamera();
+    }
   }
   function scanComplete(data) {
     const messages={ in:`Masuk ${clock(data.inAt)} WIB tercatat.`,

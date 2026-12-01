@@ -13,7 +13,7 @@ Butuh Node.js 24 atau lebih baru.
 
 ## Alur kerja
 
-1. Karyawan buka **Daftar karyawan**, isi nama dan divisi, lalu ambil foto.
+1. Admin masuk ke panel **Karyawan → Daftar karyawan**, isi nama dan divisi, lalu pilih foto karyawan.
 2. Admin buka **Karyawan**, periksa data dan isi nomor rekening. **Setujui dan buat QR** menampilkan name tag yang siap cetak dan PIN Cek Absen. Sampaikan PIN secara pribadi.
 3. Admin buka **Area absensi**. Gunakan **Posisi saya** untuk melihat posisi perangkat, klik peta untuk menentukan pusat, atur radius, lalu simpan.
 4. Karyawan buka **Absensi** dan scan QR. Jam pertama adalah masuk. Sebelum tiga jam, pemindaian ulang menampilkan waktu masuk. Tepat tiga jam atau lebih, pemindaian berikutnya mencatat keluar. Hari mengikuti WIB. Satu hari hanya punya satu pasangan masuk dan keluar.

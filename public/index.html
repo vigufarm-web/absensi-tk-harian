@@ -37,24 +37,8 @@
           <span class="menu-icon check-icon" aria-hidden="true">✓</span>
           <strong>Cek Absen</strong><span>Lihat hari hadir dan rincian per periode.</span>
         </a>
-        <a class="quick-card" href="#daftar" data-view="daftar">
-          <span class="menu-icon" aria-hidden="true">+</span>
-          <strong>Daftar karyawan</strong><span>Kirim foto dan data untuk diperiksa admin.</span>
-        </a>
       </nav>
-      <p class="panel task-panel status" id="connection-notice" tabindex="-1" hidden>Website sudah dibuka. Pendaftaran dan absensi aktif setelah penyimpanan privat terhubung.</p>
-      <section id="daftar-panel" class="panel task-panel" hidden>
-        <div class="section-head"><div><p class="eyebrow">PENDAFTARAN</p><h2>Daftar karyawan</h2></div>
-          <a class="quiet-link" href="#">Tutup</a></div>
-        <form id="register" class="form-grid">
-          <label>Nama lengkap<input name="name" autocomplete="name" maxlength="100" required></label>
-          <label>Divisi<select name="division" required id="reg-division"><option value="">Pilih divisi</option></select></label>
-          <label class="wide">Foto dari HP<input name="photo" type="file" accept="image/*" capture="user" required></label>
-          <img id="photo-preview" class="portrait wide" alt="Pratinjau foto pendaftaran" hidden>
-          <div class="wide action-row"><button type="submit">Kirim pendaftaran</button></div>
-          <p class="wide status" id="register-status" role="status"></p>
-        </form>
-      </section>
+      <p class="panel task-panel status" id="connection-notice" tabindex="-1" hidden>Absensi aktif setelah penyimpanan privat terhubung.</p>
       <section id="scan-panel" class="panel task-panel" hidden>
         <div class="section-head"><div><p class="eyebrow" id="scan-kicker">PEMINDAIAN QR</p><h2 id="scan-title">Absensi</h2></div>
           <a class="quiet-link" href="#">Tutup</a></div>
@@ -95,7 +79,10 @@
       <section class="panel" id="people-pane">
         <div class="section-head">
           <div><p class="eyebrow">PENDAFTARAN DAN NAME TAG</p><h2>Karyawan</h2></div>
-          <button type="button" id="refresh-people" class="outline">Muat ulang</button>
+          <div class="action-row">
+            <button type="button" id="add-person">Daftar karyawan</button>
+            <button type="button" id="refresh-people" class="outline">Muat ulang</button>
+          </div>
         </div>
         <div class="toolrow">
           <label>Cari karyawan<input type="search" id="people-search" placeholder="Nama, kode, atau divisi"></label>
@@ -129,6 +116,20 @@
         <div id="report-metrics" class="metric-grid"></div>
         <div class="table-scroll" id="report-table"></div>
       </section>
+      <dialog id="register-dialog" aria-labelledby="register-title">
+        <div class="section-head">
+          <h2 id="register-title">Daftar karyawan</h2>
+          <button type="button" class="outline" id="close-register">Tutup</button>
+        </div>
+        <form id="register" class="form-grid">
+          <label>Nama lengkap<input name="name" maxlength="100" required></label>
+          <label>Divisi<select name="division" required><option value="">Pilih divisi</option></select></label>
+          <label class="wide">Foto karyawan<input name="photo" type="file" accept="image/*" required></label>
+          <img id="photo-preview" class="portrait wide" alt="Pratinjau foto karyawan" hidden>
+          <div class="wide action-row"><button type="submit">Simpan pendaftaran</button></div>
+          <p class="wide status" id="register-status" role="status"></p>
+        </form>
+      </dialog>
     </div>
     <dialog id="person-dialog"><div id="person-content"></div></dialog>
     <dialog id="tag-dialog"><div id="tag-content"></div></dialog>

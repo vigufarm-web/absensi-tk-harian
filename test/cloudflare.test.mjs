@@ -59,12 +59,14 @@ test('Worker D1 melindungi foto, mengatur geofence, dan mencatat scan yang berta
   await call('/api/admin/state',undefined,false,401);
   const photo='data:image/jpeg;base64,/9j/4P/Z';
   const input={name:'Pekerja Uji Cloudflare',division:'Pisang',photo};
-  const pending=await call('/api/register',input,false,201);
-  assert.equal((await call('/api/register',input,false,201)).registration,pending.registration);
+  await call('/api/register',input,false,404);
+  await call('/api/admin/register',input,false,401);
   await call('/api/admin/login',{username:'OJORA',password:'salah'},false,403);
   await call('/api/admin/login',{username:'bukan-admin',password},false,403);
   await call('/api/admin/login',{password},false,403);
   session=(await call('/api/admin/login',{username:'OJORA',password})).token;
+  const pending=await call('/api/admin/register',input,true,201);
+  assert.equal((await call('/api/admin/register',input,true,201)).registration,pending.registration);
   const state=await call('/api/admin/state',undefined,true);
   const id=state.people[0].id, home='/api/admin/person/'+id;
   await call(home+'/photo',undefined,false,401);

@@ -26,13 +26,15 @@ test('database Pages membatasi akses dan mencatat absensi serta riwayat QR',asyn
     await assert.rejects(()=>db.query('select * from absensi_tkh.people'),/permission denied/);
     const photo='data:image/jpeg;base64,/9j/AAAAAAAAAAAAAA==';
     const input={name:'Data Sintetis Pages',division:'Pisang',photo};
-    const first=await rpc('register',input);
-    assert.equal(first.status,'pending');
-    assert.equal((await rpc('register',input)).registration,first.registration);
+    assert.equal((await rpc('register',input)).status,401);
     await db.exec('reset role; set role authenticated');
     await claim(other);
     assert.equal((await rpc('state')).status,401);
+    assert.equal((await rpc('register',input)).status,401);
     await claim(admin);
+    const first=await rpc('register',input);
+    assert.equal(first.status,'pending');
+    assert.equal((await rpc('register',input)).registration,first.registration);
     const state=await rpc('state');
     const id=state.people[0].id;
     assert.equal((await rpc('nametag',{id})).status,409);

@@ -36,7 +36,7 @@ button:disabled { opacity: .52; cursor: wait; }
 .eyebrow { display: block; margin: 0 0 .3rem; color: var(--green); font-size: .875rem; letter-spacing: .055em; font-weight: 720; }
 .hero .eyebrow { color: var(--accent); }
 .public-content { margin-top: -2.7rem; }
-.quick-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .9rem; }
+.quick-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .9rem; }
 .quick-card { display: grid; align-content: start; gap: .4rem; min-height: 10rem; padding: 1.18rem; border: 1px solid var(--line); border-radius: .85rem; background: var(--white); text-decoration: none; box-shadow: 0 .3rem .8rem #142b2210; }
 .quick-card:hover,.quick-card[aria-current] { border-color: var(--green); }
 .quick-card strong { font-size: 1.25rem; line-height: 1.2; }
