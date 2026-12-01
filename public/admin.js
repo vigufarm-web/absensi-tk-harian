@@ -1,5 +1,5 @@
 import { $,api,button,clock,el,formatDay,positionOnce,status } from './app.js';
-import { cloudEnabled } from './cloud.js';
+import { cloudEnabled, supabaseEnabled, workerEnabled } from './cloud.js';
 
 const labels={pending:'Menunggu verifikasi',active:'Aktif',returned:'Dikembalikan',inactive:'Nonaktif'};
 const close = dialog => button('Tutup',() => dialog.close(),'outline');
@@ -66,7 +66,10 @@ export async function startAdmin() {
     b.disabled=true;
     status('login-status','Memeriksa…');
     try {
-      await api('/api/admin/login',{email:login.elements.email.value,password:login.elements.password.value});
+      const credentials={password:login.elements.password.value};
+      if (workerEnabled) credentials.username=login.elements.username.value;
+      if (supabaseEnabled) credentials.email=login.elements.email.value;
+      await api('/api/admin/login',credentials);
       login.reset();
       await load();
       status('login-status','');

@@ -61,8 +61,10 @@ test('Worker D1 melindungi foto, mengatur geofence, dan mencatat scan yang berta
   const input={name:'Pekerja Uji Cloudflare',division:'Pisang',photo};
   const pending=await call('/api/register',input,false,201);
   assert.equal((await call('/api/register',input,false,201)).registration,pending.registration);
-  await call('/api/admin/login',{password:'salah'},false,403);
-  session=(await call('/api/admin/login',{password})).token;
+  await call('/api/admin/login',{username:'OJORA',password:'salah'},false,403);
+  await call('/api/admin/login',{username:'bukan-admin',password},false,403);
+  await call('/api/admin/login',{password},false,403);
+  session=(await call('/api/admin/login',{username:'OJORA',password})).token;
   const state=await call('/api/admin/state',undefined,true);
   const id=state.people[0].id, home='/api/admin/person/'+id;
   await call(home+'/photo',undefined,false,401);
@@ -97,7 +99,7 @@ test('Worker D1 melindungi foto, mengatur geofence, dan mencatat scan yang berta
   assert.equal(r.rows[0].outAt,now);
   now=Date.parse('2026-12-17T07:00:00+07:00');
   await call('/api/admin/state',undefined,true,401);
-  session=(await call('/api/admin/login',{password})).token;
+  session=(await call('/api/admin/login',{username:'ojora',password})).token;
   assert.equal((await scan()).action,'in');
   now+=THREE_HOURS;
   await call('/api/admin/correction',{id,day:'2026-12-17',time:'10:00',reason:'Jam keluar dibuktikan'},true);

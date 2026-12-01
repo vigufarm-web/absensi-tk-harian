@@ -1,7 +1,8 @@
 import { cloud } from './cloud-config.js';
 
-export const supabaseEnabled=cloud.pages && Boolean(cloud.url && cloud.key);
-export const cloudEnabled=cloud.pages && Boolean(cloud.worker || supabaseEnabled);
+export const workerEnabled=cloud.pages && Boolean(cloud.worker);
+export const supabaseEnabled=cloud.pages && !workerEnabled && Boolean(cloud.url && cloud.key);
+export const cloudEnabled=workerEnabled || supabaseEnabled;
 export const cloudUnconfigured=cloud.pages && !cloudEnabled;
 let adminToken=null;
 

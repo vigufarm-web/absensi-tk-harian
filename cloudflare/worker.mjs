@@ -1,6 +1,7 @@
 import { locationStatus, periodFor, THREE_HOURS, validPoint, workDate } from './rules.mjs';
 
 const divisions=['Pisang','Padi','Infra','GIS','Kantor & Gudang','Keamanan','Lainnya'];
+const adminUsername='OJORA';
 const photoPrefix='data:image/jpeg;base64,';
 const cardPattern=/^TKH1:[A-Za-z0-9_-]{32}$/;
 const authorizationPattern=/^Bearer ([A-Za-z0-9_-]{32})$/;
@@ -174,7 +175,8 @@ export function makeWorker(clock=Date.now) {
           await applyRate(db,`login:${ip}`,12,300_000,now);
           const match=typeof input.password==='string' && input.password.length<=1024 &&
             equal(await digest(input.password),await digest(env.ADMIN_PASSWORD));
-          if (!match) problem(403,'Kata sandi salah.');
+          if (!match || typeof input.username!=='string' || input.username.trim().toUpperCase()!==adminUsername)
+            problem(403,'Username atau kata sandi salah.');
           const session=token();
           await db.batch([
             db.prepare('DELETE FROM sessions WHERE expires<=?').bind(now),

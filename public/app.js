@@ -1,4 +1,4 @@
-import { cloudApi, cloudEnabled, cloudUnconfigured, supabaseEnabled } from './cloud.js';
+import { cloudApi, cloudEnabled, cloudUnconfigured, supabaseEnabled, workerEnabled } from './cloud.js';
 
 export const $ = id => document.getElementById(id);
 export const el = (tag, text, cls) => {
@@ -287,6 +287,7 @@ function startPublic() {
 if (document.body.dataset.page==='admin' || location.pathname==='/admin') {
   if (cloudUnconfigured) $('cloud-admin-notice').hidden=false;
   if (supabaseEnabled) { $('login-email').hidden=false; $('login-email').querySelector('input').required=true; }
+  if (workerEnabled) { $('login-username').hidden=false; $('login-username').querySelector('input').required=true; }
   $('public-app').hidden=true;
   $('admin-app').hidden=false;
   $('admin-link').textContent='Beranda';

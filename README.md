@@ -30,7 +30,7 @@ Tautan karyawan adalah [Absensi TK Harian](https://vigufarm-web.github.io/absens
 2. Salin UUID database dari hasil Wrangler. Jalankan `node scripts/configure-d1.mjs UUID_DATABASE`.
 3. Jalankan `npx wrangler@4 d1 migrations apply ABSENSI_DB --remote --config cloudflare/wrangler.local.json`.
 4. Aktifkan subdomain Workers gratis di Cloudflare jika diminta. Terbitkan Worker dengan `npx wrangler@4 deploy --config cloudflare/wrangler.local.json`. API menolak permintaan operasional sampai rahasia Worker disetel.
-5. Di **Settings → Variables and Secrets** pada Worker, tambahkan `ADMIN_PASSWORD` (kata sandi panjang, minimal 12 karakter) dan `PIN_SECRET` (nilai acak rahasia, minimal 32 karakter). Pilih jenis **Secret**. Jangan taruh di GitHub. Jangan mengganti `PIN_SECRET` rutin karena PIN lama akan ikut berhenti berlaku.
+5. Di **Settings → Variables and Secrets** pada Worker, tambahkan `ADMIN_PASSWORD` (kata sandi minimal 12 karakter untuk akun `OJORA`) dan `PIN_SECRET` (nilai acak rahasia, minimal 32 karakter). Pilih jenis **Secret**. Jangan taruh di GitHub. Jangan mengganti `PIN_SECRET` rutin karena PIN lama akan ikut berhenti berlaku.
 6. Uji `/api/public` pada URL Worker. Tambah variabel GitHub Actions `CLOUDFLARE_API_URL` dengan origin Worker. Jalankan workflow **Terbitkan GitHub Pages**. Masuk ke panel admin untuk menentukan area absensi.
 
 Satu aplikasi memakai satu D1 khusus. Batas penyimpanan dan baca/tulis mengikuti paket Free. Gunakan foto profil terkompresi, satu per pendaftaran. Akses admin hanya aktif di tab yang digunakan untuk masuk.
