@@ -1,5 +1,5 @@
 import { cloudApi, cloudEnabled, cloudUnconfigured, supabaseEnabled, workerEnabled } from './cloud.js';
-import { attendanceMatrix, durationLabel, matrixColumns, matrixStates } from './report-export.js';
+import { attendanceMatrix, durationLabel, formatWorkdays, matrixColumns, matrixStates } from './report-export.js';
 
 export const $ = id => document.getElementById(id);
 export const el = (tag, text, cls) => {
@@ -75,7 +75,7 @@ export function matrixView(report) {
   table.className='matrix-table';
   for (const person of people) {
     const row=el('tr');
-    row.append(el('td',person.code),el('td',person.name),el('td',durationLabel(person.minutes)));
+    row.append(el('td',person.code),el('td',person.name),el('td',durationLabel(person.minutes)),el('td',formatWorkdays(person.workdays)));
     for (const [i,cell] of person.cells.entries()) {
       const td=el('td',cell.text,'matrix-'+cell.status);
       td.setAttribute('aria-label',`${formatDay(days[i].day)}, ${matrixStates[cell.status].text}${cell.text.includes(':')?', '+cell.text.replace('\n',' sampai '):''}`);
@@ -97,6 +97,17 @@ export function positionOnce() {
       { enableHighAccuracy:true, maximumAge:0, timeout:15000 }
     );
   });
+}
+
+function attendanceDeviceId() {
+  try {
+    const key='vigu-absensi-device';
+    const existing=localStorage.getItem(key);
+    if (existing && /^[a-f0-9]{32}$/.test(existing)) return existing;
+    const value=crypto.randomUUID().replaceAll('-','');
+    localStorage.setItem(key,value);
+    return value;
+  } catch { return undefined; }
 }
 
 function startPublic() {
@@ -195,7 +206,7 @@ function startPublic() {
       const position=await positionOnce();
       if (active!==generation) return;
       status('scan-status','Mencatat absensi…');
-      const data=await api('/api/attendance',{card:value,position});
+      const data=await api('/api/attendance',{card:value,position,deviceId:attendanceDeviceId()});
       if (active!==generation) return;
       status('scan-status','');
       scanComplete(data);

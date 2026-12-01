@@ -16,11 +16,29 @@ export const attendanceStatus=row=>row.complete?(row.corrected?'Lengkap - koreks
 export const workMinutes=row=>row.complete && Number.isFinite(row.inAt) && Number.isFinite(row.outAt) && row.outAt>=row.inAt
   ? Math.floor((row.outAt-row.inAt)/60_000):null;
 export const totalMinutes=rows=>rows.reduce((total,row)=>total+(workMinutes(row)??0),0);
+const workdays=row=>(Number(row.inAt!=null)+Number(row.outAt!=null))/2;
+export const totalWorkdays=rows=>rows.reduce((total,row)=>total+workdays(row),0);
+export const formatWorkdays=new Intl.NumberFormat('id-ID',{maximumFractionDigits:1}).format;
 export const durationLabel=minutes=>minutes==null?'':`${Math.floor(minutes/60)}:${String(minutes%60).padStart(2,'0')}`;
 const excelDuration=minutes=>minutes==null?null:minutes/1440;
-export const summaryColumns=['Kode','Nama','Divisi','Hari masuk','Hari lengkap','Belum lengkap','Total jam kerja'];
+export const summaryColumns=['Kode','Nama','Divisi','Hari masuk','Hari lengkap','Belum lengkap','Total jam kerja','Hari kerja'];
 export const attendanceColumns=['Tanggal','Jam masuk WIB','Jam keluar WIB','Durasi kerja','Status'];
-const detailColumns=['Kode','Nama','Divisi',...attendanceColumns];
+const detailColumns=['Kode','Nama','Divisi',...attendanceColumns,'Aktivitas'];
+
+export function activityLines(row) {
+  const lines=[];
+  for (const [phase,label,time] of [['in','Masuk',row.inAt],['out','Keluar',row.outAt]]) {
+    if (time==null) continue;
+    const item=row.activity?.[phase];
+    let text=phase==='out' && row.corrected?'Koreksi admin':'Perangkat belum terekam';
+    if (item) {
+      text=`HP ${item.owner} ${item.number}`;
+      if (item.sameGps) text+=' (Tinjau GPS: koordinat identik di perangkat berbeda)';
+    }
+    lines.push({text:`${label}: ${text}`,warning:Boolean(item?.sameGps)});
+  }
+  return lines;
+}
 
 export const matrixStates={
   absent:{text:'0 · Belum absen',color:'FADBD8',ink:'8D2323'},
@@ -28,7 +46,7 @@ export const matrixStates={
   complete:{text:'2 · Masuk dan keluar',color:'E7F4EA',ink:'173A2C'},
   outside:{text:'– · Di luar cakupan',color:'F0F2F3',ink:'63706B'}
 };
-export const matrixColumns=['Kode','Nama','Total jam kerja'];
+export const matrixColumns=['Kode','Nama','Total jam kerja','Hari kerja'];
 
 export function attendanceMatrix({from,to,today=localDay.format(Date.now()),rows,roster=[],onlyRecords=false}) {
   const days=[];
@@ -51,7 +69,8 @@ export function attendanceMatrix({from,to,today=localDay.format(Date.now()),rows
       const eligible=!onlyRecords && entry.status!=='inactive' && day<=today && day>=since;
       return eligible?{status:'absent',text:'0'}:{status:'outside',text:'—'};
     });
-    return {...entry,cells,minutes:totalMinutes([...entry.records.values()])};
+    const records=[...entry.records.values()];
+    return {...entry,cells,minutes:totalMinutes(records),workdays:totalWorkdays(records)};
   })};
 }
 
@@ -61,17 +80,18 @@ export function summarizeAttendance(rows) {
   const people=new Map();
   for (const row of rows) {
     const {code,name,division,day,complete}=row;
-    if (!people.has(code)) people.set(code,{code,name,division,days:[],complete:0,minutes:0});
+    if (!people.has(code)) people.set(code,{code,name,division,days:[],complete:0,minutes:0,workdays:0});
     const entry=people.get(code);
     entry.days.push(day);
     if (complete) entry.complete++;
     entry.minutes+=workMinutes(row)??0;
+    entry.workdays+=workdays(row);
   }
   return [...people.values()].sort(comparePeople);
 }
 
-export const summaryCells=(entry,format=durationLabel)=>[entry.code,entry.name,entry.division,entry.days.length,entry.complete,
-  entry.days.length-entry.complete,format(entry.minutes)];
+export const summaryCells=(entry,format=durationLabel,days=formatWorkdays)=>[entry.code,entry.name,entry.division,entry.days.length,entry.complete,
+  entry.days.length-entry.complete,format(entry.minutes),days(entry.workdays)];
 
 function reportContent({rows,from,to,filterText,roster,onlyRecords}) {
   const summary=summarizeAttendance(rows);
@@ -79,7 +99,7 @@ function reportContent({rows,from,to,filterText,roster,onlyRecords}) {
     const included=new Set(summary.map(entry=>entry.code));
     for (const entry of roster) if (entry.status==='active' && !included.has(entry.code) &&
         (!entry.registeredAt || localDay.format(entry.registeredAt)<=to)) {
-      summary.push({...entry,days:[],complete:0,minutes:0});
+      summary.push({...entry,days:[],complete:0,minutes:0,workdays:0});
     }
     summary.sort(comparePeople);
   }
@@ -90,7 +110,8 @@ function reportContent({rows,from,to,filterText,roster,onlyRecords}) {
 }
 
 function detailCells(row,date,time,duration) {
-  return [row.code,row.name,row.division,date(row.day),time(row.inAt),time(row.outAt),duration(workMinutes(row)),attendanceStatus(row)];
+  return [row.code,row.name,row.division,date(row.day),time(row.inAt),time(row.outAt),duration(workMinutes(row)),attendanceStatus(row),
+    activityLines(row).map(line=>line.text).join('\n')];
 }
 
 export function createAttendanceWorkbook(Workbook,report) {
@@ -125,7 +146,8 @@ export function createAttendanceWorkbook(Workbook,report) {
     });
     for (const [i,values] of rows.entries()) {
       const row=ws.addRow(values);
-      row.height=grid||values[1]?.length>48?32:20;
+      const activity=columns.at(-1)==='Aktivitas'?values.at(-1):'';
+      row.height=activity?Math.max(32,activity.split('\n').reduce((sum,line)=>sum+Math.ceil(line.length/49),0)*15):grid||values[1]?.length>48?32:20;
       row.eachCell({includeEmpty:true},cell=>{
         cell.alignment={vertical:'middle',wrapText:true,indent:1};
         if (i%2===1) cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF3F8F5'}};
@@ -137,9 +159,10 @@ export function createAttendanceWorkbook(Workbook,report) {
   }
   if (matrix.days.length) {
     const grid=sheet('Matriks Harian',[...matrixColumns,...matrix.days.map(day=>`${day.date}\n${day.weekday}`)],
-      [16,33,18,...matrix.days.map(()=>8)],matrix.people.map(p=>[p.code,p.name,excelDuration(p.minutes),
+      [16,33,18,12,...matrix.days.map(()=>8)],matrix.people.map(p=>[p.code,p.name,excelDuration(p.minutes),p.workdays,
         ...p.cells.map(c=>c.status==='absent'?0:c.text)]),true);
     grid.getColumn(3).numFmt='[h]:mm';
+    grid.getColumn(4).numFmt='0.0';
     for (const [i,person] of matrix.people.entries()) for (const [j,cell] of person.cells.entries()) {
       const style=matrixStates[cell.status], target=grid.getCell(i+7,j+matrixColumns.length+1);
       target.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF'+style.color}};
@@ -147,14 +170,18 @@ export function createAttendanceWorkbook(Workbook,report) {
       target.alignment={horizontal:'center',vertical:'middle',wrapText:true};
     }
   }
-  const totals=sheet('Ringkasan',summaryColumns,[16,37,22,16,16,18,19],summary.map(entry=>summaryCells(entry,excelDuration)));
+  const totals=sheet('Ringkasan',summaryColumns,[16,37,22,16,16,18,19,14],summary.map(entry=>summaryCells(entry,excelDuration,days=>days)));
   totals.getColumn(7).numFmt='[h]:mm';
-  const details=sheet('Rincian',detailColumns,[16,37,22,18,19,19,18,28],
+  totals.getColumn(8).numFmt='0.0';
+  const details=sheet('Rincian',detailColumns,[16,37,22,18,19,19,18,28,56],
     report.rows.map(row=>detailCells(row,dayDate,excelTime,excelDuration)));
   details.getColumn(4).numFmt='dd mmm yyyy';
   details.getColumn(5).numFmt='hh:mm';
   details.getColumn(6).numFmt='hh:mm';
   details.getColumn(7).numFmt='[h]:mm';
+  for (const [i,row] of report.rows.entries()) if (activityLines(row).some(line=>line.warning)) {
+    details.getCell(i+7,9).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFE59B'}};
+  }
   return workbook;
 }
 
@@ -204,21 +231,26 @@ export function createAttendancePdf(Pdf,drawTable,report) {
     let end=index+1;
     while (end<matrix.days.length && ![1,16].includes(matrix.days[end].date)) end++;
     const days=matrix.days.slice(index,end);
-    const values=matrix.people.map(p=>[p.code,p.name,durationLabel(p.minutes),...p.cells.slice(index,end).map(cell=>{
+    const values=matrix.people.map(p=>[p.code,p.name,durationLabel(p.minutes),formatWorkdays(p.workdays),...p.cells.slice(index,end).map(cell=>{
       const style=matrixStates[cell.status];
       return {content:cell.text,styles:{fillColor:'#'+style.color,textColor:'#'+style.ink,halign:'center'}};
     })]);
-    const dateWidth=Math.min(17,(width-2*margin-102)/days.length);
-    table(`Matriks ${dayLabel(days[0].day)} - ${dayLabel(days.at(-1).day)}`,['Kode','Nama','Total\nperiode',
-      ...days.map(d=>`${d.date}\n${d.weekday}`)],values,[24,56,22,...days.map(()=>dateWidth)],60,true);
+    const dateWidth=Math.min(17,(width-2*margin-99)/days.length);
+    table(`Matriks ${dayLabel(days[0].day)} - ${dayLabel(days.at(-1).day)}`,['Kode','Nama','Total\njam','Hari\nkerja',
+      ...days.map(d=>`${d.date}\n${d.weekday}`)],values,[22,44,17,16,...days.map(()=>dateWidth)],60,true);
     index=end;
   }
   if (matrix.people.length && matrix.days.length) doc.addPage();
-  table('Ringkasan per karyawan',summaryColumns,summary.map(entry=>summaryCells(entry)),[25,61,37,34,36,40,38],60);
+  table('Ringkasan per karyawan',summaryColumns,summary.map(entry=>summaryCells(entry)),[24,54,31,29,31,34,39,29],60);
   let startY=doc.lastAutoTable.finalY+12;
   if (startY>height-39) { doc.addPage(); startY=60; }
-  table('Rincian harian',detailColumns,report.rows.map(row=>detailCells(row,dayLabel,timeLabel,durationLabel)),
-    [23,55,32,30,27,27,29,48],startY);
+  const details=report.rows.map(row=>{
+    const values=detailCells(row,dayLabel,timeLabel,durationLabel);
+    if (activityLines(row).some(line=>line.warning)) values[8]={content:values[8],styles:{fillColor:'#FFE59B'}};
+    return values;
+  });
+  table('Rincian harian',detailColumns,details,
+    [22,36,27,24,21,21,24,31,65],startY);
   const pages=doc.getNumberOfPages();
   for (let page=1;page<=pages;page++) {
     doc.setPage(page).setDrawColor('#C4D9CA').line(margin,height-11,width-margin,height-11);

@@ -48,7 +48,7 @@ test('database Pages membatasi akses dan mencatat absensi serta riwayat QR',asyn
     assert.equal((await rpc('office',{lat:-7.12,lng:109.05,radius:65})).ok,true);
     await claim('');
     await db.exec('reset role; set role anon');
-    const scan=async(lat=-7.12)=>rpc('scan',{card:tag.card,position:{lat,lng:109.05,accuracy:4,timestamp:Date.now()}});
+    const scan=async(lat=-7.12)=>rpc('scan',{card:tag.card,deviceId:'a'.repeat(32),position:{lat,lng:109.05,accuracy:4,timestamp:Date.now()}});
     assert.equal((await scan(-7.13)).status,422);
     const entering=await scan();
     assert.equal(entering.action,'in');
@@ -66,6 +66,7 @@ test('database Pages membatasi akses dan mencatat absensi serta riwayat QR',asyn
     const report=await rpc('report',{from:entering.day,to:entering.day});
     assert.equal(report.rows.length,1);
     assert.equal(report.rows[0].complete,true);
+    assert.deepEqual(report.rows[0].activity.in,{owner:input.name,number:1,sameGps:false});
     const rotated=await rpc('rotate',{id});
     assert.equal(rotated.ok,true);
     const next=await rpc('nametag',{id});

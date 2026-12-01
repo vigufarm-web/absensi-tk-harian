@@ -1,12 +1,13 @@
 import { createServer } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { mkdir, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import QRCode from 'qrcode';
-import { duplicatePeopleSql, duplicatePersonWarning, locationStatus, nextScan, periodFor, THREE_HOURS, validPoint, workDate } from './cloudflare/rules.mjs';
+import { duplicatePeopleSql, duplicatePersonWarning, locationStatus, nextScan, periodFor, positionKey, saveScanDeviceSql,
+  scanActivitySql, THREE_HOURS, validDeviceId, validPoint, withScanActivity, workDate } from './cloudflare/rules.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const divisionNames = ['Pisang', 'Padi', 'Infra', 'GIS', 'Kantor & Gudang', 'Keamanan', 'Lainnya'];
@@ -129,6 +130,7 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
     throw Error('Isi ADMIN_PASSWORD dengan minimal 12 karakter.');
   const db = new DatabaseSync(dbFile);
   db.exec(schema);
+  db.exec(readFileSync(new URL('./cloudflare/migrations/0002_scan_activity.sql',import.meta.url),'utf8'));
   const limit = new Map();
   const tokenFor = req => (req.headers.cookie ?? '').match(/(?:^|;\s*)tkh_session=([A-Za-z0-9_-]{32})(?:;|$)/)?.[1];
   const cookie = (token, age) =>
@@ -175,6 +177,13 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
       const action = nextScan(row && rowView(row),time);
       if (action === 'in') db.prepare('INSERT INTO attendance(person_id,day,in_at) VALUES(?,?,?)').run(person.id,day,time);
       if (action === 'out') db.prepare('UPDATE attendance SET out_at=? WHERE person_id=? AND day=?').run(time,person.id,day);
+      if ((action==='in'||action==='out') && validDeviceId(payload.deviceId)) {
+        const device=sha('device:'+payload.deviceId).toString('hex');
+        const gps=sha(adminPassword+':gps:'+positionKey(payload.position)).toString('hex');
+        db.prepare(saveScanDeviceSql()).run(device,person.id,person.id);
+        db.prepare('INSERT INTO attendance_scans(person_id,day,phase,device_key,gps_key) VALUES(?,?,?,?,?)')
+          .run(person.id,day,action,device,gps);
+      }
       const {photo}=db.prepare('SELECT photo FROM people WHERE id=?').get(person.id);
       return { ...publicPerson(person), photo:photoPrefix+Buffer.from(photo).toString('base64'), day, action, inAt:row?.in_at ?? time,
         outAt:action === 'out' ? time : row?.out_at, earliest:(row?.in_at ?? time) + THREE_HOURS };
@@ -184,11 +193,12 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
   function report(from, to) {
     if (to < from || (Date.parse(to) - Date.parse(from)) / 86_400_000 > 92)
       problem(400, 'Gunakan rentang tanggal maksimal 93 hari.');
-    return db.prepare(`SELECT a.day,a.in_at,a.out_at,p.name,p.division,p.id,
+    const rows=db.prepare(`SELECT a.day,a.in_at,a.out_at,p.name,p.division,p.id,
         (SELECT max(c.id) FROM corrections c WHERE c.person_id=a.person_id AND c.day=a.day) AS correction
       FROM attendance a JOIN people p ON p.id=a.person_id
       WHERE a.day BETWEEN ? AND ? ORDER BY a.day DESC,p.name COLLATE NOCASE,p.id LIMIT 20001`)
       .all(from,to).map(row => ({ ...publicPerson(row), id:row.id, ...rowView(row), corrected:!!row.correction }));
+    return withScanActivity(rows,rows.length?db.prepare(scanActivitySql).all(from,to):[]);
   }
 
   const server = createServer(async (req,res) => {

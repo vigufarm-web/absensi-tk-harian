@@ -65,6 +65,9 @@ p { margin: .45rem 0 .9rem; }
 .report-custom { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
 .report-filters { grid-template-columns: repeat(3,minmax(0,1fr)); }
 .report-days { white-space: normal; min-width: 12rem; }
+.report-activity { white-space: normal; min-width: 13rem; max-width: 20rem; }
+.report-activity span { display: block; margin: .2rem 0; }
+.activity-warning { padding: .22rem .35rem; border-radius: .25rem; background: #ffe59b; color: #674300; }
 #report-summary td:nth-child(n+4):nth-child(-n+7),#report-table td:nth-child(n+4):nth-child(-n+6) { font-variant-numeric: tabular-nums; }
 #report-summary tbody tr:nth-child(even),#report-table tbody tr:nth-child(even) { background: #f6f9f6; }
 .wide { grid-column: 1 / -1; }
@@ -144,7 +147,7 @@ dialog .portrait { margin-top: .75rem; }
 .matrix-table :is(th,td):nth-child(1) { position: sticky; left: 0; z-index: 1; width: 6rem; min-width: 6rem; }
 .matrix-table :is(th,td):nth-child(2) { position: sticky; left: 6rem; z-index: 1; width: 10rem; min-width: 10rem; max-width: 10rem; text-align: left; overflow-wrap: anywhere; }
 .matrix-table td:nth-child(-n+2) { background: #fff; }
-.matrix-table :is(th,td):nth-child(n+4) { min-width: 3.1rem; }
+.matrix-table :is(th,td):nth-child(n+5) { min-width: 3.1rem; }
 .matrix-absent { background: #fadbd8; color: #8d2323; }
 .matrix-partial { background: #ffe59b; color: #5f4100; }
 .matrix-complete { background: #e7f4ea; color: #173a2c; }

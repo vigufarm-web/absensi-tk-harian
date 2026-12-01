@@ -1,4 +1,5 @@
-import { bankMatchSql, duplicatePeopleSql, duplicatePersonWarning, locationStatus, nameMatchSql, periodFor, THREE_HOURS, validPoint, workDate } from './rules.mjs';
+import { bankMatchSql, duplicatePeopleSql, duplicatePersonWarning, locationStatus, nameMatchSql, periodFor, positionKey, saveScanDeviceSql,
+  scanActivitySql, THREE_HOURS, validDeviceId, validPoint, withScanActivity, workDate } from './rules.mjs';
 
 const divisions=['Pisang','Padi','Infra','GIS','Kantor & Gudang','Keamanan','Lainnya'];
 const adminUsername='OJORA';
@@ -78,7 +79,7 @@ async function applyRate(db,key,maximum,span,now) {
   if (row.count>maximum) problem(429,'Terlalu banyak percobaan. Coba lagi nanti.');
 }
 
-async function scan(db,input,now) {
+async function scan(db,input,now,secret) {
   if (typeof input.card!=='string' || !cardPattern.test(input.card)) problem(404,'QR tidak dikenali.');
   const zone=await db.prepare('SELECT lat,lng,radius,revision FROM office WHERE slot=1').first();
   const check=locationStatus(zone,input.position,now);
@@ -91,13 +92,30 @@ async function scan(db,input,now) {
   const date=workDate(now), change=token();
   // A single statement handles concurrent scans. The zone revision and active card
   // are checked at write time so a changed location or revoked QR cannot slip in.
-  const record=await db.prepare(`INSERT INTO attendance(person_id,day,in_at,action_id)
+  const attendance=db.prepare(`INSERT INTO attendance(person_id,day,in_at,action_id)
     SELECT id,?,?,? FROM people WHERE id=? AND card=? AND status='active'
       AND EXISTS(SELECT 1 FROM office WHERE slot=1 AND revision=?)
     ON CONFLICT(person_id,day) DO UPDATE SET
       out_at=CASE WHEN out_at IS NULL AND excluded.in_at>=in_at+? THEN excluded.in_at ELSE out_at END,
       action_id=CASE WHEN out_at IS NULL AND excluded.in_at>=in_at+? THEN excluded.action_id ELSE action_id END
-    RETURNING day,in_at,out_at,action_id`).bind(date,now,change,person.id,input.card,zone.revision,THREE_HOURS,THREE_HOURS).first();
+    RETURNING day,in_at,out_at,action_id`).bind(date,now,change,person.id,input.card,zone.revision,THREE_HOURS,THREE_HOURS);
+  let record;
+  if (validDeviceId(input.deviceId)) {
+    const [device,gps]=await Promise.all([
+      digest('device:'+input.deviceId),digest(secret+':gps:'+positionKey(input.position))
+    ]);
+    const actionGuard='person_id=? AND day=? AND action_id=?';
+    const [result]=await db.batch([
+      attendance,
+      db.prepare(saveScanDeviceSql(`EXISTS(SELECT 1 FROM attendance WHERE ${actionGuard})`))
+        .bind(device,person.id,person.id,person.id,date,change),
+      db.prepare(`INSERT INTO attendance_scans(person_id,day,phase,device_key,gps_key)
+        SELECT person_id,day,CASE WHEN out_at IS NULL THEN 'in' ELSE 'out' END,?,?
+        FROM attendance WHERE ${actionGuard} ON CONFLICT(person_id,day,phase) DO NOTHING`)
+        .bind(device,gps,person.id,date,change)
+    ]);
+    record=result.results[0];
+  } else record=await attendance.first();
   if (!record) problem(409,'Area atau name tag baru berubah. Scan ulang.');
   const action=record.action_id===change?(record.out_at===null?'in':'out'):(record.out_at===null?'early':'complete');
   return {...publicPerson(person),...attendanceView(record),photo:person.photo,action,earliest:record.in_at+THREE_HOURS};
@@ -127,7 +145,7 @@ export function makeWorker(clock=Date.now) {
           await db.prepare('SELECT slot FROM office LIMIT 1').first();
           return reply({divisions});
         }
-        if (method==='POST' && path==='/api/attendance') return reply(await scan(db,await parseBody(request),now));
+        if (method==='POST' && path==='/api/attendance') return reply(await scan(db,await parseBody(request),now,env.PIN_SECRET));
         if (method==='POST' && path==='/api/check') {
           const input=await parseBody(request);
           if (typeof input.card!=='string' || !cardPattern.test(input.card)) problem(404,'QR tidak dikenali.');
@@ -200,7 +218,8 @@ export function makeWorker(clock=Date.now) {
              FROM attendance a JOIN people p ON p.id=a.person_id
              WHERE a.day BETWEEN ? AND ? ORDER BY a.day DESC,p.name LIMIT 10001`).bind(from,to).all();
           if (result.results.length>10000) problem(422,'Pilih rentang yang lebih pendek.');
-          return reply({today,rows:result.results.map(r=>({...publicPerson(r),...attendanceView(r),id:r.id,corrected:!!r.corrected}))});
+          const activity=result.results.length?(await db.prepare(scanActivitySql).bind(from,to).all()).results:[];
+          return reply({today,rows:withScanActivity(result.results.map(r=>({...publicPerson(r),...attendanceView(r),id:r.id,corrected:!!r.corrected})),activity)});
         }
         if (method==='POST' && path==='/api/admin/correction') {
           const input=await parseBody(request), date=day(input.day), reason=label(input.reason,300,'alasan koreksi');

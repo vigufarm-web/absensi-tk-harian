@@ -1,7 +1,7 @@
 import { $,api,button,clock,el,formatDay,matrixView,positionOnce,reportTable,status } from './app.js';
 import { cloudEnabled, supabaseEnabled, workerEnabled } from './cloud.js';
-import { attendanceColumns, attendanceStatus, downloadAttendance, durationLabel, summarizeAttendance, summaryCells,
-  summaryColumns, totalMinutes, workMinutes } from './report-export.js';
+import { activityLines, attendanceColumns, attendanceStatus, downloadAttendance, durationLabel, formatWorkdays, summarizeAttendance,
+  summaryCells, summaryColumns, totalMinutes, totalWorkdays, workMinutes } from './report-export.js';
 import { monthRange, periodSelection, setPeriodFields } from './period-controls.js';
 import { duplicatePersonWarning } from './period-rules.js';
 
@@ -563,7 +563,8 @@ export async function startAdmin() {
     metrics($('report-metrics'),[
       [filtered.filter(r=>r.complete).length,'Hari hadir lengkap'],
       [filtered.filter(r=>!r.complete).length,'Belum lengkap'],
-      [durationLabel(totalMinutes(filtered)),'Total jam kerja']
+      [durationLabel(totalMinutes(filtered)),'Total jam kerja'],
+      [formatWorkdays(totalWorkdays(filtered)),'Hari kerja']
     ]);
     const dest=$('report-table'), summary=$('report-summary');
     dest.replaceChildren();
@@ -578,11 +579,14 @@ export async function startAdmin() {
       totals.tbody.append(row);
     }
     summary.append(el('h3','Ringkasan per karyawan'),totals.table);
-    const {table,tbody}=reportTable(['Tanggal','Karyawan','Divisi',...attendanceColumns.slice(1),'Tindakan']);
+    const {table,tbody}=reportTable(['Tanggal','Karyawan','Divisi',...attendanceColumns.slice(1),'Aktivitas','Tindakan']);
     for (const r of filtered) {
       const tr=el('tr');
       for (const value of [formatDay(r.day),`${r.name} · ${r.code}`,r.division,clock(r.inAt),clock(r.outAt),
         durationLabel(workMinutes(r))||'—',attendanceStatus(r)]) tr.append(el('td',value));
+      const activity=el('td',null,'report-activity');
+      for (const line of activityLines(r)) activity.append(el('span',line.text,line.warning?'activity-warning':undefined));
+      tr.append(activity);
       const action=el('td');
       if (!r.complete) action.append(button('Periksa',()=>editCorrection(r),'outline'));
       tr.append(action);

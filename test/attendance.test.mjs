@@ -98,7 +98,7 @@ test('alur pendaftaran, QR, HP bersama, absensi, cek hari ini, dan rekap admin',
   await value('/api/attendance',{card:a.card,position:point()},false,422);
   await value('/api/admin/office',zone,true);
   await value('/api/attendance',{card:a.card,position:point({lat:zone.lat+0.003})},false,422);
-  const scan=async person=>value('/api/attendance',{card:person.card,position:point()});
+  const scan=async person=>value('/api/attendance',{card:person.card,deviceId:'a'.repeat(32),position:point()});
   const concurrent=await Promise.all([scan(a),scan(a)]);
   assert.deepEqual(concurrent.map(r=>r.action).sort(),['early','in']);
   assert.equal(concurrent.find(r=>r.action==='in').photo,photo);
@@ -117,6 +117,7 @@ test('alur pendaftaran, QR, HP bersama, absensi, cek hari ini, dan rekap admin',
   const report=await value('/api/admin/report?from=2026-12-01&to=2026-12-15',undefined,true);
   assert.equal(report.rows.length,2);
   assert.equal(report.rows.find(r=>r.code===b.code).corrected,true);
+  assert.deepEqual(report.rows.find(r=>r.code===b.code).activity.in,{owner:names[0],number:1,sameGps:false});
   const csv=await req('/api/admin/attendance.csv?from=2026-12-01&to=2026-12-15',undefined,true);
   assert.equal(csv.status,200);
   assert.ok((await csv.text()).includes('Lengkap · koreksi admin'));

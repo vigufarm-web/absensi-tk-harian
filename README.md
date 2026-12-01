@@ -20,6 +20,7 @@ Butuh Node.js 24 atau lebih baru.
 5. Karyawan buka **Cek Absen** lalu scan name tag untuk melihat status dan jam masuk serta keluar pada hari berjalan menurut WIB.
 6. Di menu **Rekap**, admin dapat memilih periode atau rentang tanggal serta menyaring karyawan, divisi, dan status. Matriks harian memakai merah untuk nol absen, kuning untuk satu kali absen, dan hijau untuk jam masuk serta keluar. Tanggal mendatang dan sebelum karyawan terdaftar tampil netral. File Excel dan PDF memuat matriks, ringkasan, dan rincian. Durasi dan total jam memakai format jam:menit dari catatan lengkap, tanpa pengurangan istirahat. Untuk absensi belum lengkap, masukkan jam keluar dan alasan jika ada bukti.
 7. Saat verifikasi, nama lengkap atau nomor rekening yang cocok memunculkan peringatan. Setelah memeriksa data, admin dapat mengonfirmasi kecocokan dan melanjutkan. **Hapus karyawan** memindahkan data ke arsip, membatalkan QR, dan menyimpan riwayat absensi.
+8. Kolom **Aktivitas** mencatat perangkat untuk jam masuk dan jam keluar. Perangkat baru diberi nama berdasarkan karyawan yang pertama berhasil absen dari browser itu. Tiap catatan masuk atau keluar yang sah bernilai 0,5 hari kerja. Rekap menampilkan peringatan jika beberapa perangkat melaporkan koordinat yang sama persis pada hari yang sama. Periksa peringatan sebelum menyimpulkan penyebabnya.
 
 ## Publikasi GitHub Pages
 

@@ -25,6 +25,29 @@ export function duplicatePersonWarning(match) {
   return fields.length?fields.join(' ')+' Periksa data karyawan, lalu tandai sudah diperiksa jika tetap ingin menyimpan.':null;
 }
 
+export const validDeviceId=value=>typeof value==='string' && /^[a-f0-9]{32}$/.test(value);
+export const positionKey=position=>`${position.lat.toFixed(6)},${position.lng.toFixed(6)}`;
+
+export const saveScanDeviceSql=(guard='1')=>`INSERT INTO scan_devices(device_key,owner_id,number)
+  SELECT ?,?,coalesce((SELECT max(number) FROM scan_devices WHERE owner_id=?),0)+1
+  WHERE ${guard} ON CONFLICT(device_key) DO NOTHING`;
+
+export const scanActivitySql=`SELECT s.person_id,s.day,s.phase,p.name AS device_owner,d.number,
+  EXISTS(SELECT 1 FROM attendance_scans nearby WHERE nearby.day=s.day AND nearby.gps_key=s.gps_key
+    AND nearby.device_key<>s.device_key) AS same_gps
+  FROM attendance_scans s JOIN scan_devices d ON d.device_key=s.device_key JOIN people p ON p.id=d.owner_id
+  WHERE s.day BETWEEN ? AND ?`;
+
+export function withScanActivity(rows,scans) {
+  const byAttendance=new Map();
+  for (const scan of scans) {
+    const key=scan.person_id+':'+scan.day;
+    if (!byAttendance.has(key)) byAttendance.set(key,{});
+    byAttendance.get(key)[scan.phase]={owner:scan.device_owner,number:scan.number,sameGps:Boolean(scan.same_gps)};
+  }
+  return rows.map(row=>({...row,activity:byAttendance.get(row.id+':'+row.day)??{}}));
+}
+
 export function periodFor(date, previous = false, monthly = false) {
   let [year, month, day] = date.split('-').map(Number);
   if (monthly) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ExcelJS from 'exceljs';
-import { attendanceMatrix, createAttendanceWorkbook, durationLabel, matrixStates, totalMinutes, workMinutes } from '../public/report-export.js';
+import { attendanceMatrix, createAttendanceWorkbook, durationLabel, matrixStates, totalMinutes, totalWorkdays, workMinutes } from '../public/report-export.js';
 
 test('matriks menampilkan nol, satu dan dua absen serta menjumlahkan jam lengkap',async()=>{
   const person={code:'VIG-000001',name:'Bayu Uji',division:'Pisang',status:'active'};
@@ -10,6 +10,7 @@ test('matriks menampilkan nol, satu dan dua absen serta menjumlahkan jam lengkap
   const row=(day,start,end)=>({...person,day,inAt:Date.parse(day+'T'+start+':00+07:00'),
     outAt:end?Date.parse(day+'T'+end+':00+07:00'):null,complete:Boolean(end)});
   const rows=[row('2026-11-17','07:05',null),row('2026-11-18','07:15','13:45'),row('2026-11-19','07:00','14:00')];
+  rows[0].activity={in:{owner:'Bayu Uji',number:1,sameGps:true}};
   const report={from:'2026-11-15',to:'2026-11-21',today:'2026-11-20',rows,roster};
   const matrix=attendanceMatrix(report);
   assert.deepEqual(matrix.people[0].cells.map(cell=>cell.status),
@@ -19,6 +20,7 @@ test('matriks menampilkan nol, satu dan dua absen serta menjumlahkan jam lengkap
   assert.equal(workMinutes(rows[0]),null);
   assert.equal(durationLabel(workMinutes(rows[1])),'6:30');
   assert.equal(durationLabel(totalMinutes(rows)),'13:30');
+  assert.equal(totalWorkdays(rows.slice(0,2)),1.5);
   assert.equal(durationLabel(1630),'27:10');
   const filtered=attendanceMatrix({...report,onlyRecords:true,rows:[rows[0]]});
   assert.equal(filtered.people.length,1);
@@ -31,13 +33,16 @@ test('matriks menampilkan nol, satu dan dua absen serta menjumlahkan jam lengkap
   const reopened=new ExcelJS.Workbook();
   await reopened.xlsx.load(exported);
   const grid=reopened.getWorksheet('Matriks Harian');
-  assert.equal(grid.getCell('E7').value,0);
-  assert.equal(grid.getCell('E7').fill.fgColor.argb,'FF'+matrixStates.absent.color);
-  assert.equal(grid.getCell('F7').fill.fgColor.argb,'FF'+matrixStates.partial.color);
-  assert.equal(grid.getCell('G7').value,'07:15\n13:45');
+  assert.equal(grid.getCell('F7').value,0);
+  assert.equal(grid.getCell('F7').fill.fgColor.argb,'FF'+matrixStates.absent.color);
+  assert.equal(grid.getCell('G7').fill.fgColor.argb,'FF'+matrixStates.partial.color);
+  assert.equal(grid.getCell('H7').value,'07:15\n13:45');
+  assert.equal(grid.getCell('D7').value,2.5);
   assert.equal(grid.getCell('C7').numFmt,'[h]:mm');
   assert.equal(grid.getCell('C7').value.toISOString(),'1899-12-30T13:30:00.000Z');
   const details=reopened.getWorksheet('Rincian');
   assert.equal(details.getCell('G7').value,null);
   assert.equal(details.getCell('G8').value.toISOString(),'1899-12-30T06:30:00.000Z');
+  assert.match(details.getCell('I7').value,/HP Bayu Uji 1.*Tinjau GPS/);
+  assert.equal(details.getCell('I7').fill.fgColor.argb,'FFFFE59B');
 });

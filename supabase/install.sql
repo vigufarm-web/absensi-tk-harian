@@ -20,6 +20,20 @@ create table if not exists absensi_tkh.attendance (
   primary key(person_id,day)
 );
 create index if not exists attendance_day on absensi_tkh.attendance(day);
+create table if not exists absensi_tkh.scan_devices (
+  device_key text primary key, owner_id bigint not null references absensi_tkh.people(id),
+  number integer not null check(number>0), unique(owner_id,number)
+);
+create table if not exists absensi_tkh.attendance_scans (
+  person_id bigint not null, day date not null, phase text not null check(phase in ('in','out')),
+  device_key text not null references absensi_tkh.scan_devices(device_key), gps_key text not null,
+  primary key(person_id,day,phase), foreign key(person_id,day) references absensi_tkh.attendance(person_id,day)
+);
+create index if not exists attendance_scans_location on absensi_tkh.attendance_scans(day,gps_key,device_key);
+create table if not exists absensi_tkh.scan_secret (
+  slot boolean primary key check(slot), secret text not null
+);
+insert into absensi_tkh.scan_secret values(true,encode(extensions.gen_random_bytes(32),'hex')) on conflict(slot) do nothing;
 create table if not exists absensi_tkh.office (
   slot boolean primary key default true check(slot),
   lat double precision not null, lng double precision not null, radius double precision not null
@@ -83,6 +97,9 @@ declare
   note_arg text := left(trim(coalesce(payload->>'note','')),300);
   photo_arg text := payload->>'photo';
   card_arg text := payload->>'card';
+  device_arg text := payload->>'deviceId';
+  device_key_arg text;
+  gps_key_arg text;
   mode_arg text := payload->>'mode';
   next_action text;
   actor_id uuid := auth.uid();
@@ -139,6 +156,16 @@ begin
         update absensi_tkh.attendance set out_at=moment where person_id=person.id and day=work_day
           returning * into attendance_row;
         next_action := 'out';
+      end if;
+      if next_action in ('in','out') and device_arg ~ '^[a-f0-9]{32}$' then
+        device_key_arg := encode(extensions.digest('device:'||device_arg,'sha256'),'hex');
+        select encode(extensions.hmac(round(lat_arg::numeric,6)::text||','||round(lng_arg::numeric,6)::text,secret,'sha256'),'hex')
+          into gps_key_arg from absensi_tkh.scan_secret where slot;
+        insert into absensi_tkh.scan_devices(device_key,owner_id,number)
+          select device_key_arg,person.id,coalesce(max(number),0)+1 from absensi_tkh.scan_devices where owner_id=person.id
+          on conflict(device_key) do nothing;
+        insert into absensi_tkh.attendance_scans values(person.id,work_day,next_action,device_key_arg,gps_key_arg)
+          on conflict(person_id,day,phase) do nothing;
       end if;
       return jsonb_build_object('name',person.name,'division',person.division,'code',absensi_tkh.code(person.id),'photo',person.photo,
         'day',work_day,'action',next_action,'inAt',absensi_tkh.millis(attendance_row.in_at),
@@ -201,7 +228,12 @@ begin
     select coalesce(jsonb_agg(to_jsonb(report_rows)),'[]'::jsonb) into rows_result from (
       select a.day,p.id,p.name,p.division,absensi_tkh.code(p.id) as code,
         absensi_tkh.millis(a.in_at) as "inAt",absensi_tkh.millis(a.out_at) as "outAt",a.out_at is not null as complete,
-        exists(select 1 from absensi_tkh.corrections c where c.person_id=p.id and c.day=a.day) as corrected
+        exists(select 1 from absensi_tkh.corrections c where c.person_id=p.id and c.day=a.day) as corrected,
+        coalesce((select jsonb_object_agg(s.phase,jsonb_build_object('owner',owner.name,'number',d.number,
+          'sameGps',exists(select 1 from absensi_tkh.attendance_scans other_scan where other_scan.day=s.day
+            and other_scan.gps_key=s.gps_key and other_scan.device_key<>s.device_key)))
+          from absensi_tkh.attendance_scans s join absensi_tkh.scan_devices d on d.device_key=s.device_key
+          join absensi_tkh.people owner on owner.id=d.owner_id where s.person_id=p.id and s.day=a.day),'{}'::jsonb) as activity
       from absensi_tkh.attendance a join absensi_tkh.people p on p.id=a.person_id
       where a.day between from_day and to_day order by a.day desc,p.name,p.id limit 20001
     ) report_rows;
