@@ -1,6 +1,7 @@
 import { cloud } from './cloud-config.js';
 
-export const cloudEnabled=cloud.pages && Boolean(cloud.url && cloud.key);
+export const supabaseEnabled=cloud.pages && Boolean(cloud.url && cloud.key);
+export const cloudEnabled=cloud.pages && Boolean(cloud.worker || supabaseEnabled);
 export const cloudUnconfigured=cloud.pages && !cloudEnabled;
 let adminToken=null;
 
@@ -26,7 +27,36 @@ async function request(path, data, authenticated=false) {
   return value;
 }
 
+function makeNameTag({card,...info}) {
+  const qr=window.qrcode(0,'M');
+  qr.addData(card);
+  qr.make();
+  return {...info,qr:qr.createDataURL(8,32)};
+}
+
+async function workerApi(path,payload) {
+  const admin=path.startsWith('/api/admin/') && path!=='/api/admin/login';
+  if (admin && !adminToken) problem(401,'Masuk sebagai admin.');
+  const headers={};
+  if (payload!==undefined) headers['Content-Type']='application/json';
+  if (admin) headers.Authorization='Bearer '+adminToken;
+  const response=await fetch(cloud.worker+path,payload===undefined?{headers}:{
+    method:'POST',headers,body:JSON.stringify(payload)
+  });
+  const value=await response.json();
+  if (path==='/api/admin/logout' || response.status===401) adminToken=null;
+  if (!response.ok) problem(response.status,value.error||'Layanan belum siap.');
+  if (path==='/api/admin/login') {
+    if (!value.token) problem(403,'Login gagal.');
+    adminToken=value.token;
+    return {ok:true};
+  }
+  if (/\/person\/\d+\/nametag$/.test(path)) return makeNameTag(value);
+  return value;
+}
+
 export async function cloudApi(path,payload) {
+  if (cloud.worker) return workerApi(path,payload);
   const url=new URL(path,location.origin);
   const route=url.pathname;
   if (route==='/api/admin/login') {
@@ -52,12 +82,6 @@ export async function cloudApi(path,payload) {
   const data={...Object.fromEntries(url.searchParams),...payload};
   if (person) data.id=Number(person[1]);
   const result=await request('/rest/v1/rpc/absensi_tkh_v1',{operation,payload:data},route.startsWith('/api/admin/'));
-  if (operation==='nametag') {
-    const {card,...info}=result;
-    const qr=window.qrcode(0,'M');
-    qr.addData(card);
-    qr.make();
-    return {...info,qr:qr.createDataURL(8,32)};
-  }
+  if (operation==='nametag') return makeNameTag(result);
   return result;
 }

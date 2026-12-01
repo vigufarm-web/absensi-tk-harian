@@ -22,7 +22,20 @@ Butuh Node.js 24 atau lebih baru.
 
 ## Publikasi GitHub Pages
 
-Tautan karyawan adalah [Absensi TK Harian](https://vigufarm-web.github.io/absensi-tk-harian/). Panel admin ada di [halaman admin](https://vigufarm-web.github.io/absensi-tk-harian/admin/). GitHub Pages menyajikan tampilan. Supabase menyimpan data dan memeriksa izin. Halaman tetap dalam mode pratinjau hingga koneksi disetel.
+Tautan karyawan adalah [Absensi TK Harian](https://vigufarm-web.github.io/absensi-tk-harian/). Panel admin ada di [halaman admin](https://vigufarm-web.github.io/absensi-tk-harian/admin/). GitHub Pages menyajikan tampilan. Worker Cloudflare dan database D1 khusus Absensi menyimpan data dan memeriksa izin. Halaman tetap dalam mode pratinjau hingga koneksi disetel.
+
+### Cloudflare D1 Free
+
+1. Masuk ke akun Cloudflare paket Free melalui `npx wrangler@4 login`. Buat database khusus dengan `npx wrangler@4 d1 create absensi-tk-harian --location apac`.
+2. Salin UUID database dari hasil Wrangler. Jalankan `node scripts/configure-d1.mjs UUID_DATABASE`.
+3. Jalankan `npx wrangler@4 d1 migrations apply ABSENSI_DB --remote --config cloudflare/wrangler.local.json`.
+4. Aktifkan subdomain Workers gratis di Cloudflare jika diminta. Terbitkan Worker dengan `npx wrangler@4 deploy --config cloudflare/wrangler.local.json`. API menolak permintaan operasional sampai rahasia Worker disetel.
+5. Di **Settings → Variables and Secrets** pada Worker, tambahkan `ADMIN_PASSWORD` (kata sandi panjang, minimal 12 karakter) dan `PIN_SECRET` (nilai acak rahasia, minimal 32 karakter). Pilih jenis **Secret**. Jangan taruh di GitHub. Jangan mengganti `PIN_SECRET` rutin karena PIN lama akan ikut berhenti berlaku.
+6. Uji `/api/public` pada URL Worker. Tambah variabel GitHub Actions `CLOUDFLARE_API_URL` dengan origin Worker. Jalankan workflow **Terbitkan GitHub Pages**. Masuk ke panel admin untuk menentukan area absensi.
+
+Satu aplikasi memakai satu D1 khusus. Batas penyimpanan dan baca/tulis mengikuti paket Free. Gunakan foto profil terkompresi, satu per pendaftaran. Akses admin hanya aktif di tab yang digunakan untuk masuk.
+
+### Supabase (opsional)
 
 1. Siapkan proyek Supabase privat. Jalankan [install.sql](supabase/install.sql) di SQL Editor. Migrasi membuat skema `absensi_tkh` tersendiri. Pengguna API tidak dapat membaca tabel secara langsung.
 2. Buat akun admin di **Authentication → Users**. Dari SQL Editor, daftarkan akun yang sudah ada:

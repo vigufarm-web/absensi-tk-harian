@@ -7,3 +7,6 @@ data/
 *.db*
 coverage/
 dist/
+.wrangler/
+.dev.vars*
+cloudflare/wrangler.local.json

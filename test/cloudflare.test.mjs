@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { makeWorker } from '../cloudflare/worker.mjs';
+import { THREE_HOURS } from '../rules.mjs';
+
+function makeD1(sqlite) {
+  return {
+    prepare(sql) {
+      const statement=sqlite.prepare(sql);
+      const prepared=(args=[])=>({
+        bind: (...params)=>prepared(params),
+        first:async()=>statement.get(...args)??null,
+        all:async()=>({results:statement.all(...args)}),
+        run:async()=>({meta:{changes:statement.run(...args).changes}})
+      });
+      return prepared();
+    },
+    async batch(statements) {
+      sqlite.exec('BEGIN IMMEDIATE');
+      try {
+        const output=[];
+        for(const statement of statements) output.push({
+          ...await statement.all(),meta:{changes:sqlite.prepare('SELECT changes() AS n').get().n}
+        });
+        sqlite.exec('COMMIT');
+        return output;
+      } catch(error) { sqlite.exec('ROLLBACK'); throw error; }
+    }
+  };
+}
+
+test('Worker D1 melindungi foto, mengatur geofence, dan mencatat scan yang bertabrakan',async t=>{
+  const sqlite=new DatabaseSync(':memory:');
+  t.after(()=>sqlite.close());
+  sqlite.exec(await readFile(new URL('../cloudflare/migrations/0001_attendance.sql',import.meta.url),'utf8'));
+  const origin='https://vigufarm-web.github.io';
+  const password='sandi-contoh-test-clf';
+  const env={ABSENSI_DB:makeD1(sqlite),APP_ORIGIN:origin,ADMIN_PASSWORD:password,PIN_SECRET:'pepper-fixture-for-tests-1234567890'};
+  const base=Date.parse('2026-12-16T07:00:00+07:00');
+  let now=base, session;
+  const worker=makeWorker(()=>now);
+  async function call(path,payload,admin=false,status=200,overrideOrigin=origin) {
+    const headers={Origin:overrideOrigin};
+    if (admin) headers.Authorization='Bearer '+session;
+    if (payload!==undefined) headers['Content-Type']='application/json';
+    const res=await worker.fetch(new Request('https://absensi.example.test'+path,{
+      headers,method:payload===undefined?'GET':'POST',body:payload===undefined?undefined:JSON.stringify(payload)
+    }),env);
+    const json=await res.json();
+    assert.equal(res.status,status,JSON.stringify(json));
+    return json;
+  }
+  const health=await worker.fetch(new Request('https://absensi.example.test/api/public',{headers:{Origin:origin}}),env);
+  assert.equal(health.headers.get('Access-Control-Allow-Origin'),origin);
+  assert.equal(health.status,200);
+  await call('/api/public',undefined,false,403,'https://asing.example.test');
+  await call('/api/admin/state',undefined,false,401);
+  const photo='data:image/jpeg;base64,/9j/4P/Z';
+  const input={name:'Pekerja Uji Cloudflare',division:'Pisang',photo};
+  const pending=await call('/api/register',input,false,201);
+  assert.equal((await call('/api/register',input,false,201)).registration,pending.registration);
+  await call('/api/admin/login',{password:'salah'},false,403);
+  session=(await call('/api/admin/login',{password})).token;
+  const state=await call('/api/admin/state',undefined,true);
+  const id=state.people[0].id, home='/api/admin/person/'+id;
+  await call(home+'/photo',undefined,false,401);
+  await call(home+'/nametag',undefined,true,409);
+  await call(home+'/edit',{...input,mode:'approve',bank:''},true,400);
+  const {pin}=await call(home+'/edit',{...input,mode:'approve',bank:'0012345'},true);
+  const {card,code}=await call(home+'/nametag',undefined,true);
+  assert.match(card,/^TKH1:[A-Za-z0-9_-]{32}$/);
+  const zone={lat:-7.12,lng:109.05,radius:65};
+  const scan=async(status=200,latitude=zone.lat)=>call('/api/attendance',{card,position:{lat:latitude,lng:zone.lng,accuracy:4,timestamp:now}},false,status);
+  await scan(422);
+  await call('/api/admin/office',zone,true);
+  await scan(422,zone.lat+0.01);
+  const entries=await Promise.all([scan(),scan()]);
+  assert.deepEqual(entries.map(a=>a.action).sort(),['early','in']);
+  const wrong=pin==='000000'?'000001':'000000';
+  await call('/api/check',{card,pin:wrong},false,403);
+  const draft=await call('/api/check',{card,pin});
+  assert.equal(draft.incomplete,1);
+  assert.equal(draft.days,0);
+  assert.equal(draft.photo,photo);
+  assert.equal(draft.from,'2026-12-16');
+  assert.equal(draft.to,'2026-12-31');
+  now=base+THREE_HOURS-1;
+  assert.equal((await scan()).action,'early');
+  now=base+THREE_HOURS;
+  const leaving=await Promise.all([scan(),scan()]);
+  assert.deepEqual(leaving.map(x=>x.action).sort(),['complete','out']);
+  assert.equal((await call('/api/check',{card,pin})).days,1);
+  const r=await call('/api/admin/report?from=2026-12-16&to=2026-12-16',undefined,true);
+  assert.equal(r.rows.length,1);
+  assert.equal(r.rows[0].outAt,now);
+  now=Date.parse('2026-12-17T07:00:00+07:00');
+  await call('/api/admin/state',undefined,true,401);
+  session=(await call('/api/admin/login',{password})).token;
+  assert.equal((await scan()).action,'in');
+  now+=THREE_HOURS;
+  await call('/api/admin/correction',{id,day:'2026-12-17',time:'10:00',reason:'Jam keluar dibuktikan'},true);
+  assert.equal((await call('/api/admin/report?from=2026-12-17&to=2026-12-17',undefined,true)).rows[0].corrected,true);
+  await call(home+'/rotate',{},true);
+  assert.equal((await call(home+'/nametag',undefined,true)).code,code);
+  await scan(404);
+  await call('/api/admin/logout',{},true);
+  await call('/api/admin/state',undefined,true,401);
+});
