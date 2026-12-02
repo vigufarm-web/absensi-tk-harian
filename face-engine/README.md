@@ -22,7 +22,7 @@ Sebelum menjalankan server, isi `FACE_ENGINE_TOKEN` dengan nilai acak minimal 32
 1. Terapkan migrasi D1 `0004_face_scan.sql` dan `0005_face_queue.sql`. Terbitkan Worker dan GitHub Pages versi ini.
 2. Sediakan alamat HTTPS menuju pemroses loopback dari Worker. Gunakan endpoint khusus pemroses pada komputer yang menyala ketika absensi berjalan.
 3. Pada Worker, isi `FACE_ENGINE_URL` dengan alamat tersebut dan `FACE_ENGINE_TOKEN` dengan token yang sama. Isi `FACE_MODE=enrollment` untuk membuka pendaftaran wajah di admin sambil mempertahankan absensi QR.
-4. Setelah pengujian kamera, lokasi, kecocokan dan absen lintas tengah malam berhasil, `FACE_MODE=required` mengaktifkan scan wajah sebagai satu-satunya cara scan di halaman karyawan. Akses QR pada API juga dinonaktifkan.
+4. Setelah pengujian kamera, lokasi, kecocokan, dan shift lintas tengah malam berhasil, isi `FACE_MODE=preferred`. Halaman karyawan menawarkan scan wajah terlebih dahulu dan tombol **Pakai QR cadangan**. Jalur QR tetap memakai kartu aktif, area absensi, dan aturan jam yang sama. Gunakan `FACE_MODE=required` hanya jika kantor ingin menonaktifkan semua jalur QR.
 
 Dua sesi boleh memakai kamera dan pemroses bersamaan. Halaman membuka kamera saat giliran tiba. Tutup halaman untuk membatalkan giliran. Jika perangkat berhenti merespons, slot antrean atau kamera dilepas saat kedaluwarsa. Gangguan sementara setelah pengambilan wajah akan dicoba ulang memakai cuplikan yang sama.
 

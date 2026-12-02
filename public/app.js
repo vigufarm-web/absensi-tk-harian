@@ -135,10 +135,11 @@ function startPublic() {
   }
 
   const video=$('camera'), start=$('start-scan'), result=$('scan-result');
+  const switchScanner=$('switch-scanner');
   const canvas=document.createElement('canvas'), context=canvas.getContext('2d',{willReadFrequently:true});
   const pattern=/^TKH1:[A-Za-z0-9_-]{32}$/;
   let stream,timer,generation=0,view='',faceController;
-  let faceRequired=false,settingsReady=!workerEnabled;
+  let faceFirst=false,qrBackup=false,useFace=false,settingsReady=!workerEnabled;
 
   function stopCamera() {
     ++generation;
@@ -156,33 +157,37 @@ function startPublic() {
     clearResult();
     start.hidden=false;
     start.disabled=false;
-    start.textContent=faceRequired?'Scan wajah':'Buka kamera';
+    start.textContent=useFace?'Scan wajah':'Buka kamera';
     $('face-capture').replaceChildren();
     $('face-capture').hidden=true;
     status('scan-status','');
+  }
+  function chooseScanner(face,openQr) {
+    useFace=face;
+    resetScan();
+    switchScanner.hidden=!qrBackup;
+    switchScanner.textContent=useFace?'Pakai QR cadangan':'Kembali ke scan wajah';
+    $('scan-kicker').textContent=useFace?'PEMINDAIAN WAJAH':qrBackup?'QR CADANGAN':'PEMINDAIAN QR';
+    $('scan-hint').textContent=useFace?(view==='cek'?'Scan wajah untuk melihat absen hari ini.':
+      'Scan wajah di area kantor untuk mencatat jam masuk atau keluar.'):
+      view==='cek'?'Scan QR name tag untuk melihat jam masuk dan keluar hari ini.':
+        'Arahkan kamera ke QR pada name tag. HP harus berada di area absensi.';
+    if (!useFace && openQr) openCamera();
   }
   function route() {
     if (!settingsReady) return;
     view=cloudUnconfigured?'':location.hash.slice(1);
     if (view==='keluar-shift') view='absensi';
-    resetScan();
     $('scan-panel').hidden=!['absensi','cek'].includes(view);
     $('scan-title').textContent=view==='cek'?'Cek Absen':'Absensi';
-    const kicker=$('scan-kicker');
-    kicker.textContent=faceRequired?'PEMINDAIAN WAJAH':'PEMINDAIAN QR';
-    $('scan-hint').textContent=faceRequired?(view==='cek'?'Scan wajah untuk melihat absen hari ini.':
-      'Scan wajah di area kantor untuk mencatat jam masuk atau keluar.'):
-      view==='cek'?'Scan QR name tag untuk melihat jam masuk dan keluar hari ini.':
-        'Arahkan kamera ke QR pada name tag. HP harus berada di area absensi.';
     for (const link of document.querySelectorAll('[data-view]')) {
       if (link.dataset.view===view) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
     }
-    if (!$('scan-panel').hidden) {
-      $('scan-panel').scrollIntoView({block:'nearest'});
-      if (!faceRequired) openCamera();
-    }
+    chooseScanner(faceFirst,!$('scan-panel').hidden);
+    if (!$('scan-panel').hidden) $('scan-panel').scrollIntoView({block:'nearest'});
   }
+  const scanNext=()=>chooseScanner(faceFirst,true);
   function scanComplete(data,card) {
     const header=el('div',null,'scan-person'), info=el('div');
     if (data.photo) {
@@ -195,11 +200,10 @@ function startPublic() {
     header.append(info);
     result.append(header);
     const actions=el('div',null,'action-row');
-    const next=()=>{resetScan();if (!faceRequired) openCamera();};
     if (data.action==='ask-night') {
       result.append(el('p','Apakah Anda masuk shift malam?'));
       actions.append(button('Ya, shift malam',()=>processScan(card,'night',data.shiftDay,data.shiftProof)),
-        button('Tidak',()=>processScan(card,'regular',data.shiftDay,data.shiftProof),'outline'),button('Batal',next,'outline'));
+        button('Tidak',()=>processScan(card,'regular',data.shiftDay,data.shiftProof),'outline'),button('Batal',scanNext,'outline'));
     } else {
       const withDate=time=>workDate(time)!==data.day?`${clock(time)} WIB, ${formatDay(workDate(time))}`:`${clock(time)} WIB`;
       const shift=data.nightShift?' shift malam':'';
@@ -211,7 +215,7 @@ function startPublic() {
       result.append(el('p',data.action==='night-complete'?
         `Keluar shift malam ${withDate(data.outAt)} sudah tercatat.`:messages[data.action]));
       if (data.action==='night-complete') actions.append(button('Mulai shift baru',()=>processScan(card,'regular',data.shiftDay,data.shiftProof),'outline'));
-      actions.append(button('Scan berikutnya',next));
+      actions.append(button('Scan berikutnya',scanNext));
     }
     result.append(actions);
     result.hidden=false;
@@ -226,7 +230,7 @@ function startPublic() {
       times.append(entry);
     }
     result.append(el('span',formatDay(data.day),'eyebrow'),el('h3',data.name),el('p',progress),times,
-      button('Scan berikutnya',()=>{resetScan();if (!faceRequired) openCamera();},'outline'));
+      button('Scan berikutnya',scanNext,'outline'));
     result.hidden=false;
   }
   const officePosition=()=>positionOnce().catch(()=>{
@@ -251,7 +255,7 @@ function startPublic() {
       status('scan-status','Loading…');
       const position=await officePosition();
       if (active!==generation) return;
-      const data=await api(faceRequired?'/api/face/shift':'/api/attendance',
+      const data=await api(proof?'/api/face/shift':'/api/attendance',
         {card:value,position,deviceId:attendanceDeviceId(),shiftChoice,shiftDay,proof});
       if (active!==generation) return;
       status('scan-status','');
@@ -340,14 +344,16 @@ function startPublic() {
       status('scan-status','Kamera belum terbuka. Izinkan kamera di browser, lalu tekan Buka kamera.',true);
     }
   }
-  start.addEventListener('click',()=>faceRequired?startFace():openCamera());
+  start.addEventListener('click',()=>useFace?startFace():openCamera());
+  switchScanner.addEventListener('click',()=>chooseScanner(!useFace,true));
   window.addEventListener('hashchange',route);
   window.addEventListener('pagehide',resetScan);
   window.addEventListener('pageshow',event=>{if(event.persisted) route();});
   if (workerEnabled) api('/api/public').then(data=>{
     showServerDay(Number.isFinite(data.serverTime)?data.serverTime:Date.now());
-    faceRequired=Boolean(data.face?.required);
-    if (faceRequired) $('attendance-link-hint').textContent='Scan wajah untuk masuk atau keluar.';
+    qrBackup=data.face?.preferred===true && data.face.ready===true;
+    faceFirst=data.face?.required===true || qrBackup;
+    if (faceFirst) $('attendance-link-hint').textContent='Scan wajah untuk masuk atau keluar.';
     settingsReady=true;
     route();
   }).catch(()=>{

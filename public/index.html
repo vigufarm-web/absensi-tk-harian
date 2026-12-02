@@ -45,7 +45,10 @@
         <p id="scan-hint">Arahkan kamera ke QR pada name tag.</p>
         <div id="camera-box" class="camera" hidden><video id="camera" autoplay muted playsinline aria-label="Kamera pemindai QR"></video><div class="finder" aria-hidden="true"></div></div>
         <div id="face-capture" class="face-capture" hidden></div>
-        <div class="action-row"><button type="button" id="start-scan">Buka kamera</button></div>
+        <div class="action-row">
+          <button type="button" id="start-scan">Buka kamera</button>
+          <button type="button" id="switch-scanner" class="outline" hidden>Pakai QR cadangan</button>
+        </div>
         <p id="scan-status" class="status" role="status"></p>
         <div id="scan-result" class="result" hidden></div>
       </section>

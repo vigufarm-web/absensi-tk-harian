@@ -197,7 +197,7 @@ export function makeWorker(clock=Date.now,send=fetch) {
         if (method==='POST' && face.required && ['/api/attendance','/api/check'].includes(path))
           problem(403,'Absensi memakai scan wajah. Muat ulang halaman.');
         if (method==='POST' && ['/api/face/start','/api/face/queue','/api/face/cancel','/api/face/finish','/api/face/shift'].includes(path)) {
-          if (!face.required || !face.ready) problem(503,'Scan wajah karyawan belum aktif.');
+          if (!(face.required || face.preferred) || !face.ready) problem(503,'Scan wajah karyawan belum aktif.');
           const input=await parseBody(request);
           if (path==='/api/face/shift') {
             const {person_id}=await faces.consume(input.proof,'shift');

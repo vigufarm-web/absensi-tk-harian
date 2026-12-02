@@ -61,7 +61,7 @@ const WORKER_DB={
   }
 };
 const env={APP_ORIGIN:origin,ABSENSI_DB:WORKER_DB,ADMIN_PASSWORD:password,PIN_SECRET:randomBytes(32).toString('hex'),
-  FACE_MODE:'required',FACE_ENGINE_URL:engineName,FACE_ENGINE_TOKEN:token};
+  FACE_MODE:'preferred',FACE_ENGINE_URL:engineName,FACE_ENGINE_TOKEN:token};
 const worker=makeWorker(Date.now,(url,options)=>{
   const endpoint=new URL(url);
   if (endpoint.origin!==engineName) throw Error('Alamat mesin bukan milik pratinjau.');

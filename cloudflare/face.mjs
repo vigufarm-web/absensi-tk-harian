@@ -8,7 +8,8 @@ const turnOrder=direction=>direction===0?['left','right']:['right','left'];
 
 export function faceStatus(env) {
   const required=env.FACE_MODE==='required';
-  const wantsEngine=required || env.FACE_MODE==='enrollment';
+  const preferred=env.FACE_MODE==='preferred';
+  const wantsEngine=required || preferred || env.FACE_MODE==='enrollment';
   let ready=false;
   if (wantsEngine && typeof env.FACE_ENGINE_TOKEN==='string' && env.FACE_ENGINE_TOKEN.length>=32) {
     try {
@@ -16,7 +17,7 @@ export function faceStatus(env) {
       ready=url.protocol==='https:' && !url.username && !url.password && !url.search && !url.hash;
     } catch {/* Invalid configuration stays inactive. */}
   }
-  return {required,ready};
+  return {required,preferred,ready};
 }
 
 export function faceService({db,env,now,digest,token,problem,send}) {

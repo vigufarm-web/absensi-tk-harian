@@ -82,9 +82,14 @@ export async function startAdmin() {
     $('logout').hidden=false;
     const method=$('attendance-method');
     method.hidden=!workerEnabled;
-    method.textContent=state.face?.required
-      ? (state.face.ready?'Absensi menggunakan scan wajah.':'Pemroses wajah belum siap. Hubungi admin.')
-      : (state.face?.ready?'Absensi menggunakan QR. Pendaftaran wajah tersedia.':'Absensi menggunakan QR. Pemroses wajah belum terhubung.');
+    if (!state.face?.ready) {
+      method.textContent=state.face?.required?'Pemroses wajah belum siap. Hubungi admin.':
+        'Absensi menggunakan QR. Pemroses wajah belum terhubung.';
+    } else if (state.face.preferred) {
+      method.textContent='Scan wajah utama. QR tersedia sebagai cadangan.';
+    } else {
+      method.textContent=state.face.required?'Absensi menggunakan scan wajah.':'Absensi menggunakan QR. Pendaftaran wajah tersedia.';
+    }
     if (!reportForm.elements.month.options.length) {
       setPeriodFields(reportForm,state.today);
       for (const name of state.divisions) {
