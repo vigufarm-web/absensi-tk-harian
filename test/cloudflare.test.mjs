@@ -38,6 +38,7 @@ test('Worker D1 melindungi foto, mengatur geofence, dan mencatat scan yang berta
   t.after(()=>sqlite.close());
   sqlite.exec(await readFile(new URL('../cloudflare/migrations/0001_attendance.sql',import.meta.url),'utf8'));
   sqlite.exec(await readFile(new URL('../cloudflare/migrations/0002_scan_activity.sql',import.meta.url),'utf8'));
+  sqlite.exec(await readFile(new URL('../cloudflare/migrations/0003_night_shift.sql',import.meta.url),'utf8'));
   const origin='https://vigufarm-web.github.io';
   const password='sandi-contoh-test-clf';
   const env={ABSENSI_DB:makeD1(sqlite),APP_ORIGIN:origin,ADMIN_PASSWORD:password,PIN_SECRET:'pepper-fixture-for-tests-1234567890'};
@@ -141,17 +142,23 @@ test('Worker D1 melindungi foto, mengatur geofence, dan mencatat scan yang berta
   await call(home+'/deactivate',{},true);
   await call('/api/check',{card:newTag.card},false,404);
   assert.equal((await call('/api/admin/report?from=2026-12-01&to=2026-12-31',undefined,true)).rows.length,3);
+  await call(duplicateRoute+'/edit',{...duplicate,name:'Tari Uji Cloudflare',division:'Keamanan',bank:'0012346',mode:'save'},true);
   now=Date.parse('2027-01-12T23:00:00+07:00');
   const shiftScan=(selection={},status=200)=>call('/api/attendance',{card:duplicateTag.card,deviceId:device2,
     position:{...zone,accuracy:4,timestamp:now},...selection},false,status);
-  assert.equal((await shiftScan()).action,'in');
+  const question=await shiftScan();
+  assert.deepEqual([question.action,question.shiftDay],['ask-night','2027-01-12']);
+  assert.equal((await call('/api/check',{card:duplicateTag.card})).inAt,null);
+  const night={shiftChoice:'night',shiftDay:question.shiftDay};
+  assert.equal((await shiftScan(night)).action,'in');
+  assert.equal((await shiftScan(night)).action,'started');
   now=Date.parse('2027-01-13T01:00:00+07:00');
-  const prior={shiftChoice:'previous-out'};
-  assert.equal((await shiftScan(prior)).action,'early');
+  assert.equal((await shiftScan(night,409)).error,'Pilihan shift kedaluwarsa. Scan ulang.');
+  assert.equal((await shiftScan()).action,'early');
   now=Date.parse('2027-01-13T08:00:00+07:00');
   const endTime=now;
-  const exits=await Promise.all([shiftScan(prior),shiftScan(prior)]);
-  assert.deepEqual(exits.map(row=>row.action).sort(),['complete','out']);
+  const exits=await Promise.all([shiftScan(),shiftScan()]);
+  assert.deepEqual(exits.map(row=>row.action).sort(),['night-complete','out']);
   assert.equal(exits[0].day,'2027-01-12');
   assert.equal(exits[0].outAt,endTime);
   const today=await call('/api/check',{card:duplicateTag.card});
@@ -162,30 +169,41 @@ test('Worker D1 melindungi foto, mengatur geofence, dan mencatat scan yang berta
   assert.equal(workMinutes(overnight.rows[0]),540);
   assert.equal(totalWorkdays(overnight.rows),1);
   assert.equal(overnight.rows[0].activity.out.number,2);
-  assert.equal((await shiftScan()).action,'in');
+  assert.equal((await shiftScan()).action,'night-complete');
+  assert.equal((await shiftScan({shiftChoice:'regular',shiftDay:'2027-01-13'})).action,'in');
   now+=THREE_HOURS;
-  assert.equal((await shiftScan(prior)).action,'complete');
   assert.equal((await shiftScan()).action,'out');
-  now=Date.parse('2027-01-14T23:00:00+07:00');
+  now=Date.parse('2027-01-14T21:00:00+07:00');
+  const regular=await shiftScan();
+  assert.equal(regular.action,'ask-night');
+  const regIn=await shiftScan({shiftChoice:'regular',shiftDay:regular.shiftDay});
+  assert.equal(regIn.action,'in');
+  assert.equal(regIn.nightShift,false);
+  now=Date.parse('2027-01-15T06:00:00+07:00');
   assert.equal((await shiftScan()).action,'in');
   now=Date.parse('2027-01-15T08:00:00+07:00');
   session=(await call('/api/admin/login',{username:'OJORA',password})).token;
-  await call('/api/admin/correction',{id:sameName.id,day:'2027-01-14',outDay:'2027-01-15',time:'08:00',reason:'Verifikasi shift malam'},true);
-  const corrected=await call('/api/admin/report?from=2027-01-14&to=2027-01-15',undefined,true);
+  await call('/api/admin/correction',{id:sameName.id,day:'2027-01-14',outDay:'2027-01-15',time:'06:00',reason:'Verifikasi shift malam'},true);
+  const corrected=await call('/api/admin/report?from=2027-01-14&to=2027-01-14',undefined,true);
   assert.equal(workMinutes(corrected.rows[0]),540);
   assert.equal(corrected.rows[0].corrected,true);
   now=Date.parse('2027-01-18T15:23:00+07:00');
-  const noPrevious=await shiftScan(prior,409);
-  assert.match(noPrevious.error,/Tidak ada absen masuk shift sebelumnya/);
   assert.equal((await shiftScan()).action,'in');
   now=Date.parse('2027-01-19T08:23:00+07:00');
   const nextMorning=await Promise.all([shiftScan(),shiftScan()]);
   assert.deepEqual(nextMorning.map(row=>row.action).sort(),['early','in']);
   assert.ok(nextMorning.every(row=>row.day==='2027-01-19' && row.inAt===now));
-  assert.match((await shiftScan(prior,409)).error,/Absen hari ini sudah dimulai/);
   session=(await call('/api/admin/login',{username:'OJORA',password})).token;
   const days=await call('/api/admin/report?from=2027-01-18&to=2027-01-19',undefined,true);
   assert.deepEqual(days.rows.map(row=>[row.day,row.outAt]),[['2027-01-19',null],['2027-01-18',null]]);
+  now=Date.parse('2027-01-19T21:00:00+07:00');
+  assert.equal((await shiftScan()).action,'out');
+  session=(await call('/api/admin/login',{username:'OJORA',password})).token;
+  await call(duplicateRoute+'/edit',{...duplicate,name:'Tari Uji Cloudflare',bank:'0012346',mode:'save'},true);
+  now=Date.parse('2027-01-20T22:00:00+07:00');
+  assert.match((await shiftScan({shiftChoice:'night',shiftDay:'2027-01-20'},409)).error,/hanya untuk divisi Keamanan/);
+  assert.equal((await shiftScan()).action,'in');
+  session=(await call('/api/admin/login',{username:'OJORA',password})).token;
   const pendingArchive=await call('/api/admin/register',{name:'Arsip Uji',division:'Padi',photo},true,201);
   await call('/api/admin/person/'+pendingArchive.id+'/deactivate',{},true);
   const reregistered=await call('/api/admin/register',{name:'Arsip Uji',division:'Padi',photo},true,201);
@@ -197,7 +215,7 @@ test('Worker D1 melindungi foto, mengatur geofence, dan mencatat scan yang berta
 test('100 karyawan memindai serentak tanpa absen dobel',async t=>{
   const sqlite=new DatabaseSync(':memory:');
   t.after(()=>sqlite.close());
-  for (const file of ['0001_attendance','0002_scan_activity'])
+  for (const file of ['0001_attendance','0002_scan_activity','0003_night_shift'])
     sqlite.exec(await readFile(new URL(`../cloudflare/migrations/${file}.sql`,import.meta.url),'utf8'));
   const origin='https://vigufarm-web.github.io';
   const env={ABSENSI_DB:makeD1(sqlite),APP_ORIGIN:origin,ADMIN_PASSWORD:'test-password-workers',
@@ -205,7 +223,7 @@ test('100 karyawan memindai serentak tanpa absen dobel',async t=>{
   const latitude=-7.12,longitude=109.05, count=100;
   sqlite.prepare('INSERT INTO office VALUES(1,?,?,65,?)').run(latitude,longitude,'test');
   let now=Date.parse('2027-01-12T23:00:00+07:00');
-  const ins=sqlite.prepare("INSERT INTO people(name,division,photo,registered_at,status,card) VALUES(?, 'Pisang', '', ?, 'active', ?)");
+  const ins=sqlite.prepare("INSERT INTO people(name,division,photo,registered_at,status,card) VALUES(?, 'Keamanan', '', ?, 'active', ?)");
   const cards=Array.from({length:count},(_,i)=>{
     const card='TKH1:'+String(i).padStart(32,'0');
     ins.run('Nama uji '+i,now,card);
@@ -222,12 +240,14 @@ test('100 karyawan memindai serentak tanpa absen dobel',async t=>{
     return response.json();
   }
   const started=performance.now();
-  const insResults=await Promise.all(cards.map((card,i)=>request(card,i)));
+  const prompts=await Promise.all(cards.map((card,i)=>request(card,i)));
+  assert.ok(prompts.every(row=>row.action==='ask-night'));
+  const insResults=await Promise.all(cards.map((card,i)=>request(card,i,{shiftChoice:'night',shiftDay:'2027-01-12'})));
   const msIn=Math.round(performance.now()-started);
   assert.equal(insResults.filter(row=>row.action==='in').length,count);
   now=Date.parse('2027-01-13T08:00:00+07:00');
   const ending=performance.now();
-  const outResults=await Promise.all(cards.map((card,i)=>request(card,i,{shiftChoice:'previous-out'})));
+  const outResults=await Promise.all(cards.map((card,i)=>request(card,i)));
   const msOut=Math.round(performance.now()-ending);
   assert.equal(outResults.filter(row=>row.action==='out' && workMinutes(row)===540).length,count);
   assert.equal(sqlite.prepare('SELECT count(*) n FROM attendance').get().n,count);

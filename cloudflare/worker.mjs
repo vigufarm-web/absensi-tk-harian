@@ -1,5 +1,5 @@
 import { adjacentDay, bankMatchSql, duplicatePeopleSql, duplicatePersonWarning, locationStatus, nameMatchSql, periodFor, positionKey,
-  previousDayEntry, saveScanDeviceSql, scanActivitySql, THREE_HOURS, todayAttendance, todayAttendanceSql, validDeviceId,
+  saveScanDeviceSql, scanActivitySql, securityScanPlan, THREE_HOURS, todayAttendance, todayAttendanceSql, validDeviceId,
   validPoint, withScanActivity, workDate } from './rules.mjs';
 
 const divisions=['Pisang','Padi','Infra','GIS','Kantor & Gudang','Keamanan','Lainnya'];
@@ -93,41 +93,41 @@ async function scan(db,input,now,secret) {
   if (!person) problem(404,'QR tidak aktif atau tidak dikenali.');
   const today=workDate(now), yesterday=adjacentDay(today,-1), change=token();
   const {shiftChoice}=input;
-  let {shiftInAt}=input;
-  const readDay=date=>db.prepare('SELECT day,in_at,out_at,action_id FROM attendance WHERE person_id=? AND day=?')
-    .bind(person.id,date).first();
-  const receipt=(record,action)=>({...publicPerson(person),...attendanceView(record),photo:person.photo,
-    action,earliest:record.in_at+THREE_HOURS});
-  const midnight=Date.parse(today+'T00:00:00+07:00');
-  if (shiftChoice==='previous-out' && shiftInAt===undefined) {
-    const prior=await readDay(yesterday);
-    if (!prior) problem(409,'Tidak ada absen masuk shift sebelumnya. Pilih Absen hari ini.');
-    shiftInAt=prior.in_at;
+  const identity={...publicPerson(person),photo:person.photo};
+  const receipt=(record,action)=>({...identity,...attendanceView(record),
+    action,shiftDay:today,nightShift:Boolean(record.night_shift),earliest:record.in_at+THREE_HOURS});
+  let plan={};
+  if (person.division==='Keamanan') {
+    const {results}=await db.prepare(`SELECT day,in_at,out_at,night_shift FROM attendance
+      WHERE person_id=? AND (day=? OR (day=? AND night_shift=1))`).bind(person.id,today,yesterday).all();
+    plan=securityScanPlan(now,today,results.find(row=>row.day===today),results.find(row=>row.day===yesterday),input);
+  } else if (shiftChoice!==undefined) {
+    problem(409,'Pilihan shift malam hanya untuk divisi Keamanan. Muat ulang halaman lalu scan lagi.');
   }
-  if (shiftChoice!==undefined && (!['previous-out','today-in'].includes(shiftChoice) || !previousDayEntry(shiftInAt,today)))
-    problem(409,'Pilihan shift kedaluwarsa. Scan ulang.');
-  const date=shiftChoice==='previous-out'?yesterday:today;
-  const activeCard=`EXISTS(SELECT 1 FROM people WHERE id=? AND card=? AND status='active')
+  if (plan.action==='expired') problem(409,'Pilihan shift kedaluwarsa. Scan ulang.');
+  if (plan.action==='ask-night') return {...identity,action:'ask-night',shiftDay:today};
+  if (plan.row) return receipt(plan.row,plan.action);
+
+  const date=plan.previous?yesterday:today;
+  const activeCard=`EXISTS(SELECT 1 FROM people WHERE id=? AND card=? AND division=? AND status='active')
     AND EXISTS(SELECT 1 FROM office WHERE slot=1 AND revision=?)`;
-  const cardArgs=[person.id,input.card,zone.revision];
-  const attendance=shiftChoice==='previous-out'
+  const cardArgs=[person.id,input.card,person.division,zone.revision];
+  const confirmation=Number(shiftChoice!==undefined);
+  const attendance=plan.previous
     ? db.prepare(`UPDATE attendance SET out_at=?,action_id=?
-        WHERE person_id=? AND day=? AND in_at=? AND out_at IS NULL AND in_at+?<=?
+        WHERE person_id=? AND day=? AND in_at=? AND night_shift=1 AND out_at IS NULL AND in_at+?<=?
           AND NOT EXISTS(SELECT 1 FROM attendance WHERE person_id=? AND day=?)
-          AND ${activeCard} RETURNING day,in_at,out_at,action_id`)
-      .bind(now,change,person.id,date,shiftInAt,THREE_HOURS,now,person.id,today,...cardArgs)
+          AND ${activeCard} RETURNING day,in_at,out_at,action_id,night_shift`)
+      .bind(now,change,person.id,date,plan.previous.in_at,THREE_HOURS,now,person.id,today,...cardArgs)
   // A single statement handles concurrent scans. The zone revision and active card
   // are checked at write time so a changed location or revoked QR cannot slip in.
-    : db.prepare(`INSERT INTO attendance(person_id,day,in_at,action_id)
-    SELECT ?,?,?,? WHERE ${activeCard}
-      AND (?=0 OR EXISTS(SELECT 1 FROM attendance WHERE person_id=? AND day=? AND in_at=?
-        AND (out_at IS NULL OR out_at>=?)))
+    : db.prepare(`INSERT INTO attendance(person_id,day,in_at,action_id,night_shift)
+    SELECT ?,?,?,?,? WHERE ${activeCard}
     ON CONFLICT(person_id,day) DO UPDATE SET
       out_at=CASE WHEN ?=0 AND out_at IS NULL AND excluded.in_at>=in_at+? THEN excluded.in_at ELSE out_at END,
       action_id=CASE WHEN ?=0 AND out_at IS NULL AND excluded.in_at>=in_at+? THEN excluded.action_id ELSE action_id END
-    RETURNING day,in_at,out_at,action_id`).bind(person.id,date,now,change,...cardArgs,
-      Number(Boolean(shiftChoice)),person.id,yesterday,shiftInAt??null,midnight,
-      Number(Boolean(shiftChoice)),THREE_HOURS,Number(Boolean(shiftChoice)),THREE_HOURS);
+    RETURNING day,in_at,out_at,action_id,night_shift`).bind(person.id,date,now,change,Number(Boolean(plan.nightShift)),
+      ...cardArgs,confirmation,THREE_HOURS,confirmation,THREE_HOURS);
   let record;
   if (validDeviceId(input.deviceId)) {
     const [device,gps]=await Promise.all([
@@ -145,18 +145,17 @@ async function scan(db,input,now,secret) {
     ]);
     record=result.results[0];
   } else record=await attendance.first();
-  if (!record && shiftChoice) {
-    const saved=await readDay(date);
-    if (shiftChoice==='previous-out' && saved?.in_at===shiftInAt) {
-      if (saved.out_at!==null) return receipt(saved,'complete');
-      if (await readDay(today)) problem(409,'Absen hari ini sudah dimulai. Hubungi admin untuk koreksi jam keluar sebelumnya.');
+  if (!record && plan.previous) {
+    const saved=await db.prepare('SELECT day,in_at,out_at,night_shift FROM attendance WHERE person_id=? AND day=? AND night_shift=1')
+      .bind(person.id,date).first();
+    if (saved?.in_at===plan.previous.in_at) {
+      if (saved.out_at!==null) return receipt(saved,'night-complete');
       if (now<saved.in_at+THREE_HOURS) return receipt(saved,'early');
     }
-    if (shiftChoice==='today-in' && saved) return receipt(saved,saved.out_at===null?'started':'complete');
   }
   if (!record) problem(409,'Data absensi, area, atau name tag berubah. Scan ulang.');
   const action=record.action_id===change?(record.out_at===null?'in':'out'):(record.out_at===null?'early':'complete');
-  return receipt(record,action==='early' && shiftChoice==='today-in'?'started':action);
+  return receipt(record,action==='early' && confirmation?'started':action);
 }
 
 export function makeWorker(clock=Date.now) {

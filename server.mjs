@@ -6,8 +6,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import QRCode from 'qrcode';
-import { adjacentDay, duplicatePeopleSql, duplicatePersonWarning, locationStatus, nextScan, periodFor, positionKey, previousDayEntry,
-  saveScanDeviceSql, scanActivitySql, THREE_HOURS, todayAttendance, todayAttendanceSql, validDeviceId, validPoint,
+import { adjacentDay, duplicatePeopleSql, duplicatePersonWarning, locationStatus, nextScan, periodFor, positionKey,
+  saveScanDeviceSql, scanActivitySql, securityScanPlan, THREE_HOURS, todayAttendance, todayAttendanceSql, validDeviceId, validPoint,
   withScanActivity, workDate } from './cloudflare/rules.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -132,6 +132,9 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
   const db = new DatabaseSync(dbFile);
   db.exec(schema);
   db.exec(readFileSync(new URL('./cloudflare/migrations/0002_scan_activity.sql',import.meta.url),'utf8'));
+  if (!db.prepare('PRAGMA table_info(attendance)').all().some(column=>column.name==='night_shift')) {
+    db.exec(readFileSync(new URL('./cloudflare/migrations/0003_night_shift.sql',import.meta.url),'utf8'));
+  }
   const limit = new Map();
   const tokenFor = req => (req.headers.cookie ?? '').match(/(?:^|;\s*)tkh_session=([A-Za-z0-9_-]{32})(?:;|$)/)?.[1];
   const cookie = (token, age) =>
@@ -175,30 +178,26 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
         uncertain:'Absensi wajib di area kantor. Dekati bagian tengah area atau coba dari tempat yang lebih terbuka.' };
       if (location !== 'inside') problem(422, messages[location]);
       const today=workDate(time), yesterday=adjacentDay(today,-1);
-      const midnight=Date.parse(today+'T00:00:00+07:00');
-      const {shiftChoice}=payload;
-      let {shiftInAt}=payload;
       const read=db.prepare('SELECT * FROM attendance WHERE person_id=? AND day=?');
       const current=read.get(person.id,today);
-      const prior=shiftChoice?read.get(person.id,yesterday):null;
-      if (shiftChoice==='previous-out' && shiftInAt===undefined) {
-        if (!prior) problem(409,'Tidak ada absen masuk shift sebelumnya. Pilih Absen hari ini.');
-        shiftInAt=prior.in_at;
+      const {photo}=db.prepare('SELECT photo FROM people WHERE id=?').get(person.id);
+      const identity={...publicPerson(person),photo:photoPrefix+Buffer.from(photo).toString('base64')};
+      let plan={};
+      if (person.division==='Keamanan') {
+        const prior=read.get(person.id,yesterday);
+        plan=securityScanPlan(time,today,current,prior?.night_shift?prior:undefined,payload);
+      } else if (payload.shiftChoice!==undefined) {
+        problem(409,'Pilihan shift malam hanya untuk divisi Keamanan. Muat ulang halaman lalu scan lagi.');
       }
-      if (shiftChoice!==undefined && (!['previous-out','today-in'].includes(shiftChoice) || !previousDayEntry(shiftInAt,today)))
-        problem(409,'Pilihan shift kedaluwarsa. Scan ulang.');
-      let day=today, row=current, action;
-      if (shiftChoice==='previous-out') {
-        if (prior?.in_at!==shiftInAt) problem(409,'Data shift berubah. Scan ulang.');
-        if (current && prior.out_at===null) problem(409,'Absen hari ini sudah dimulai. Hubungi admin untuk koreksi jam keluar sebelumnya.');
-        day=yesterday;
-        row=prior;
-        action=nextScan(rowView(prior),time);
-      } else if (shiftChoice==='today-in') {
-        if (!current && (prior?.in_at!==shiftInAt || (prior.out_at!==null && prior.out_at<midnight))) problem(409,'Data shift berubah. Scan ulang.');
-        action=current?(current.out_at===null?'started':'complete'):'in';
-      } else action=nextScan(row && rowView(row),time);
-      if (action === 'in') db.prepare('INSERT INTO attendance(person_id,day,in_at) VALUES(?,?,?)').run(person.id,day,time);
+      if (plan.action==='expired') problem(409,'Pilihan shift kedaluwarsa. Scan ulang.');
+      if (plan.action==='ask-night') return {...identity,action:'ask-night',shiftDay:today};
+      const row=plan.row??plan.previous??current;
+      const day=row?.day??today;
+      const action=plan.action??nextScan(row && rowView(row),time);
+      if (action === 'in') {
+        db.prepare('INSERT INTO attendance(person_id,day,in_at,night_shift) VALUES(?,?,?,?)')
+          .run(person.id,day,time,Number(Boolean(plan.nightShift)));
+      }
       if (action === 'out') db.prepare('UPDATE attendance SET out_at=? WHERE person_id=? AND day=?').run(time,person.id,day);
       if ((action==='in'||action==='out') && validDeviceId(payload.deviceId)) {
         const device=sha('device:'+payload.deviceId).toString('hex');
@@ -207,9 +206,8 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
         db.prepare('INSERT INTO attendance_scans(person_id,day,phase,device_key,gps_key) VALUES(?,?,?,?,?)')
           .run(person.id,day,action,device,gps);
       }
-      const {photo}=db.prepare('SELECT photo FROM people WHERE id=?').get(person.id);
       const outAt=action==='out'?time:row?.out_at??null;
-      return { ...publicPerson(person), photo:photoPrefix+Buffer.from(photo).toString('base64'), day, action, inAt:row?.in_at ?? time,
+      return {...identity,day,action,shiftDay:today,nightShift:Boolean(row?.night_shift??plan.nightShift),inAt:row?.in_at??time,
         outAt, complete:outAt!==null, earliest:(row?.in_at ?? time) + THREE_HOURS };
     });
   }

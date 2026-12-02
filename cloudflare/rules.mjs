@@ -6,8 +6,22 @@ const wibDate = new Intl.DateTimeFormat('en-CA', {
 export const workDate = (time) => wibDate.format(time);
 const dateMs=86_400_000;
 export const adjacentDay=(day,offset)=>new Date(Date.parse(day+'T00:00:00Z')+offset*dateMs).toISOString().slice(0,10);
-export const previousDayEntry=(inAt,today)=>Number.isSafeInteger(inAt) &&
-  inAt>=Date.parse(today+'T00:00:00+07:00')-dateMs && inAt<Date.parse(today+'T00:00:00+07:00');
+export function securityScanPlan(now,today,current,prior,{shiftChoice,shiftDay}) {
+  const late=now>=Date.parse(today+'T21:00:00+07:00');
+  const priorOutToday=prior?.out_at>=Date.parse(today+'T00:00:00+07:00');
+  if (shiftChoice!==undefined) {
+    if (shiftDay!==today || !['night','regular'].includes(shiftChoice) ||
+      (!late && (shiftChoice==='night' || !priorOutToday))) return {action:'expired'};
+    if (current) return {action:current.out_at===null?'started':'complete',row:current};
+    if (prior?.out_at===null) return {action:'expired'};
+    return {nightShift:shiftChoice==='night'};
+  }
+  if (current) return {};
+  if (prior?.out_at===null) return {previous:prior};
+  if (late) return {action:'ask-night'};
+  if (priorOutToday) return {action:'night-complete',row:prior};
+  return {};
+}
 
 export const todayAttendanceSql=`SELECT p.name, a.in_at, a.out_at,
   (SELECT out_at FROM attendance WHERE person_id=p.id AND day=? AND out_at>=?) AS previous_out

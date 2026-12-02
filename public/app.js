@@ -147,19 +147,14 @@ function startPublic() {
   }
   function route() {
     view=cloudUnconfigured?'':location.hash.slice(1);
+    if (view==='keluar-shift') view='absensi';
     resetScan();
-    const previous=view==='keluar-shift';
-    $('scan-panel').hidden=!['absensi','cek','keluar-shift'].includes(view);
-    $('scan-title').textContent=previous?'Keluar shift sebelumnya':view==='cek'?'Cek Absen':'Absensi';
-    $('scan-hint').textContent=previous?'Scan QR untuk mencatat jam keluar jika shift dimulai kemarin.':
-      view==='cek'?'Scan QR name tag untuk melihat jam masuk dan keluar hari ini.':
+    $('scan-panel').hidden=!['absensi','cek'].includes(view);
+    $('scan-title').textContent=view==='cek'?'Cek Absen':'Absensi';
+    $('scan-hint').textContent=view==='cek'?'Scan QR name tag untuk melihat jam masuk dan keluar hari ini.':
         'Arahkan kamera ke QR pada name tag. HP harus berada di area absensi.';
-    $('shift-option').hidden=view!=='absensi' && !previous;
-    const shiftLink=$('shift-link');
-    shiftLink.href=previous?'#absensi':'#keluar-shift';
-    shiftLink.textContent=previous?'Absen hari ini':'Keluar shift sebelumnya';
     for (const link of document.querySelectorAll('[data-view]')) {
-      if (link.dataset.view===(previous?'absensi':view)) link.setAttribute('aria-current','page');
+      if (link.dataset.view===view) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
     }
     if (!$('scan-panel').hidden) {
@@ -167,16 +162,7 @@ function startPublic() {
       openCamera();
     }
   }
-  function scanComplete(data) {
-    const checkout=data.outAt!=null && workDate(data.outAt)!==data.day?
-      `${clock(data.outAt)} WIB, ${formatDay(workDate(data.outAt))}`:`${clock(data.outAt)} WIB`;
-    const earliest=workDate(data.earliest)!==data.day?
-      `${clock(data.earliest)} WIB, ${formatDay(workDate(data.earliest))}`:`${clock(data.earliest)} WIB`;
-    const messages={ in:`Masuk ${clock(data.inAt)} WIB tercatat.`,
-      started:`Masuk ${clock(data.inAt)} WIB sudah tercatat.`,
-      early:`Sudah absen masuk ${clock(data.inAt)} WIB. Absen keluar mulai ${earliest}.`,
-      out:`Keluar ${checkout} tercatat.`,
-      complete:`Sudah absen masuk ${clock(data.inAt)} dan keluar ${checkout}.` };
+  function scanComplete(data,card) {
     const header=el('div',null,'scan-person'), info=el('div');
     if (data.photo) {
       const photo=el('img',null,'portrait');
@@ -186,7 +172,27 @@ function startPublic() {
     }
     info.append(el('span',`${data.code} · ${data.division}`,'eyebrow'),el('h3',data.name));
     header.append(info);
-    result.append(header,el('p',messages[data.action]),button('Scan berikutnya',()=>{resetScan();openCamera();}));
+    result.append(header);
+    const actions=el('div',null,'action-row');
+    const next=()=>{resetScan();openCamera();};
+    if (data.action==='ask-night') {
+      result.append(el('p','Apakah Anda masuk shift malam?'));
+      actions.append(button('Ya, shift malam',()=>processScan(card,'night',data.shiftDay)),
+        button('Tidak',()=>processScan(card,'regular',data.shiftDay),'outline'),button('Batal',next,'outline'));
+    } else {
+      const withDate=time=>workDate(time)!==data.day?`${clock(time)} WIB, ${formatDay(workDate(time))}`:`${clock(time)} WIB`;
+      const shift=data.nightShift?' shift malam':'';
+      const messages={in:`Masuk${shift} ${clock(data.inAt)} WIB tercatat.`,
+        started:`Masuk${shift} ${clock(data.inAt)} WIB sudah tercatat.`,
+        early:`Sudah absen masuk ${clock(data.inAt)} WIB. Absen keluar mulai ${withDate(data.earliest)}.`,
+        out:`Keluar${shift} ${withDate(data.outAt)} tercatat.`,
+        complete:`Sudah absen masuk ${clock(data.inAt)} dan keluar ${withDate(data.outAt)}.`};
+      result.append(el('p',data.action==='night-complete'?
+        `Keluar shift malam ${withDate(data.outAt)} sudah tercatat.`:messages[data.action]));
+      if (data.action==='night-complete') actions.append(button('Mulai shift baru',()=>processScan(card,'regular',data.shiftDay),'outline'));
+      actions.append(button('Scan berikutnya',next));
+    }
+    result.append(actions);
     result.hidden=false;
   }
   function showToday(data) {
@@ -202,7 +208,7 @@ function startPublic() {
       button('Scan berikutnya',()=>{resetScan();openCamera();},'outline'));
     result.hidden=false;
   }
-  async function processScan(value) {
+  async function processScan(value,shiftChoice,shiftDay) {
     stopCamera();
     const active=generation;
     start.hidden=true;
@@ -222,11 +228,10 @@ function startPublic() {
         throw new Error('Absensi wajib di area kantor. Izinkan akses lokasi, lalu scan ulang.');
       });
       if (active!==generation) return;
-      const shiftChoice=view==='keluar-shift'?'previous-out':undefined;
-      const data=await api('/api/attendance',{card:value,position,deviceId:attendanceDeviceId(),shiftChoice});
+      const data=await api('/api/attendance',{card:value,position,deviceId:attendanceDeviceId(),shiftChoice,shiftDay});
       if (active!==generation) return;
       status('scan-status','');
-      scanComplete(data);
+      scanComplete(data,value);
     } catch (error) {
       if (active!==generation) return;
       start.hidden=false;

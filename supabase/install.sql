@@ -19,6 +19,7 @@ create table if not exists absensi_tkh.attendance (
   day date not null, in_at timestamptz not null, out_at timestamptz,
   primary key(person_id,day)
 );
+alter table absensi_tkh.attendance add column if not exists night_shift boolean not null default false;
 create index if not exists attendance_day on absensi_tkh.attendance(day);
 create table if not exists absensi_tkh.scan_devices (
   device_key text primary key, owner_id bigint not null references absensi_tkh.people(id),
@@ -104,7 +105,8 @@ declare
   gps_key_arg text;
   mode_arg text := payload->>'mode';
   shift_choice text := payload->>'shiftChoice';
-  shift_entry bigint;
+  late_scan boolean := (moment at time zone 'Asia/Jakarta')::time>=time '21:00';
+  prior_out_today boolean;
   next_action text;
   actor_id uuid := auth.uid();
   rows_result jsonb;
@@ -155,52 +157,51 @@ begin
       end if;
       select * into attendance_row from absensi_tkh.attendance
         where person_id=person.id and day=work_day;
-      if shift_choice is not null then
-        select * into prior_row from absensi_tkh.attendance where person_id=person.id and day=work_day-1;
-      end if;
-      if payload ? 'shiftChoice' then
-        shift_entry := (payload->>'shiftInAt')::bigint;
-        if shift_choice='previous-out' and not (payload ? 'shiftInAt') then
-          if prior_row.in_at is null then
-            return absensi_tkh.fail(409,'Tidak ada absen masuk shift sebelumnya. Pilih Absen hari ini.');
+      if person.division='Keamanan' then
+        select * into prior_row from absensi_tkh.attendance where person_id=person.id and day=work_day-1 and night_shift;
+        prior_out_today := coalesce(prior_row.out_at>=midnight,false);
+        if payload ? 'shiftChoice' then
+          if (payload->>'shiftDay') is distinct from work_day::text or shift_choice is null or
+            shift_choice not in ('night','regular') or (not late_scan and (shift_choice='night' or not prior_out_today)) then
+            return absensi_tkh.fail(409,'Pilihan shift kedaluwarsa. Scan ulang.');
           end if;
-          shift_entry := absensi_tkh.millis(prior_row.in_at);
+          if attendance_row.in_at is not null then
+            next_action := case when attendance_row.out_at is null then 'started' else 'complete' end;
+          elsif prior_row.in_at is not null and prior_row.out_at is null then
+            return absensi_tkh.fail(409,'Pilihan shift kedaluwarsa. Scan ulang.');
+          end if;
+        elsif attendance_row.in_at is null then
+          if prior_row.in_at is not null and prior_row.out_at is null then
+            attendance_row := prior_row;
+            if moment < prior_row.in_at+interval '3 hour' then next_action := 'early';
+            else
+              update absensi_tkh.attendance set out_at=moment where person_id=person.id and day=prior_row.day
+                returning * into attendance_row;
+              next_action := 'out';
+            end if;
+          elsif late_scan then
+            return jsonb_build_object('name',person.name,'division',person.division,'code',absensi_tkh.code(person.id),'photo',person.photo,
+              'action','ask-night','shiftDay',work_day);
+          elsif prior_out_today then
+            attendance_row := prior_row;
+            next_action := 'night-complete';
+          end if;
         end if;
-        if shift_choice is null or shift_choice not in ('previous-out','today-in') or shift_entry is null or
-          shift_entry < absensi_tkh.millis(midnight)-86400000 or shift_entry >= absensi_tkh.millis(midnight) then
-          return absensi_tkh.fail(409,'Pilihan shift kedaluwarsa. Scan ulang.');
-        end if;
+      elsif payload ? 'shiftChoice' then
+        return absensi_tkh.fail(409,'Pilihan shift malam hanya untuk divisi Keamanan. Muat ulang halaman lalu scan lagi.');
       end if;
-      if shift_choice='previous-out' then
-        if shift_entry is distinct from absensi_tkh.millis(prior_row.in_at) then
-          return absensi_tkh.fail(409,'Data shift berubah. Scan ulang.');
-        end if;
-        if attendance_row.in_at is not null and prior_row.out_at is null then
-          return absensi_tkh.fail(409,'Absen hari ini sudah dimulai. Hubungi admin untuk koreksi jam keluar sebelumnya.');
-        end if;
-        attendance_row := prior_row;
-        work_day := work_day-1;
-        if prior_row.out_at is not null then next_action := 'complete';
-        elsif moment < prior_row.in_at + interval '3 hour' then next_action := 'early';
+      if next_action is null then
+        if attendance_row.in_at is null then
+          insert into absensi_tkh.attendance(person_id,day,in_at,night_shift)
+            values(person.id,work_day,moment,coalesce(shift_choice='night',false)) returning * into attendance_row;
+          next_action := 'in';
+        elsif attendance_row.out_at is not null then next_action := 'complete';
+        elsif moment < attendance_row.in_at + interval '3 hour' then next_action := 'early';
         else
           update absensi_tkh.attendance set out_at=moment where person_id=person.id and day=work_day
             returning * into attendance_row;
           next_action := 'out';
         end if;
-      elsif shift_choice='today-in' and attendance_row.in_at is not null then
-        next_action := case when attendance_row.out_at is null then 'started' else 'complete' end;
-      elsif shift_choice='today-in' and (shift_entry is distinct from absensi_tkh.millis(prior_row.in_at) or prior_row.out_at<midnight) then
-        return absensi_tkh.fail(409,'Data shift berubah. Scan ulang.');
-      elsif attendance_row.in_at is null then
-        insert into absensi_tkh.attendance(person_id,day,in_at) values(person.id,work_day,moment)
-          returning * into attendance_row;
-        next_action := 'in';
-      elsif attendance_row.out_at is not null then next_action := 'complete';
-      elsif moment < attendance_row.in_at + interval '3 hour' then next_action := 'early';
-      else
-        update absensi_tkh.attendance set out_at=moment where person_id=person.id and day=work_day
-          returning * into attendance_row;
-        next_action := 'out';
       end if;
       if next_action in ('in','out') and device_arg ~ '^[a-f0-9]{32}$' then
         device_key_arg := encode(extensions.digest('device:'||device_arg,'sha256'),'hex');
@@ -209,11 +210,12 @@ begin
         insert into absensi_tkh.scan_devices(device_key,owner_id,number)
           select device_key_arg,person.id,coalesce(max(number),0)+1 from absensi_tkh.scan_devices where owner_id=person.id
           on conflict(device_key) do nothing;
-        insert into absensi_tkh.attendance_scans values(person.id,work_day,next_action,device_key_arg,gps_key_arg)
+        insert into absensi_tkh.attendance_scans values(person.id,attendance_row.day,next_action,device_key_arg,gps_key_arg)
           on conflict(person_id,day,phase) do nothing;
       end if;
       return jsonb_build_object('name',person.name,'division',person.division,'code',absensi_tkh.code(person.id),'photo',person.photo,
-        'day',work_day,'action',next_action,'inAt',absensi_tkh.millis(attendance_row.in_at),
+        'day',attendance_row.day,'action',next_action,'shiftDay',work_day,'nightShift',attendance_row.night_shift,
+        'inAt',absensi_tkh.millis(attendance_row.in_at),
         'outAt',absensi_tkh.millis(attendance_row.out_at),'complete',attendance_row.out_at is not null,
         'earliest',absensi_tkh.millis(attendance_row.in_at+interval '3 hour'));
     end if;
