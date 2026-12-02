@@ -1,7 +1,8 @@
 import { adjacentDay, bankMatchSql, duplicatePeopleSql, duplicatePersonWarning, locationStatus, nameMatchSql, periodFor, positionKey,
-  saveScanDeviceSql, scanActivitySql, securityScanPlan, THREE_HOURS, todayAttendance, todayAttendanceSql, validDeviceId,
+  saveScanDeviceSql, securityScanPlan, THREE_HOURS, todayAttendance, todayAttendanceSql, validDeviceId,
   validPoint, withScanActivity, workDate } from './rules.mjs';
 import { faceStatus, faceService } from './face.mjs';
+import { attendanceReport } from './reports.mjs';
 
 const divisions=['Pisang','Padi','Infra','GIS','Kantor & Gudang','Keamanan','Lainnya'];
 const adminUsername='OJORA';
@@ -297,13 +298,8 @@ export function makeWorker(clock=Date.now,send=fetch) {
         if (method==='GET' && path==='/api/admin/report') {
           const from=day(url.searchParams.get('from')), to=day(url.searchParams.get('to'));
           if (from>to||Date.parse(to)-Date.parse(from)>92*24*oneHour) problem(400,'Gunakan rentang maksimal 93 hari.');
-          const result=await db.prepare(`SELECT a.day,a.in_at,a.out_at,p.id,p.name,p.division,
-             EXISTS(SELECT 1 FROM corrections c WHERE c.person_id=a.person_id AND c.day=a.day) AS corrected
-             FROM attendance a JOIN people p ON p.id=a.person_id
-             WHERE a.day BETWEEN ? AND ? ORDER BY a.day DESC,p.name LIMIT 10001`).bind(from,to).all();
-          if (result.results.length>10000) problem(422,'Pilih rentang yang lebih pendek.');
-          const activity=result.results.length?(await db.prepare(scanActivitySql).bind(from,to).all()).results:[];
-          return reply({today,rows:withScanActivity(result.results.map(r=>({...publicPerson(r),...attendanceView(r),id:r.id,corrected:!!r.corrected})),activity)});
+          const {rows,activity}=await attendanceReport(env,from,to,today,day,problem);
+          return reply({today,rows:withScanActivity(rows.map(r=>({...publicPerson(r),...attendanceView(r),id:r.id,corrected:!!r.corrected})),activity)});
         }
         if (method==='POST' && path==='/api/admin/correction') {
           const input=await parseBody(request), date=day(input.day), reason=label(input.reason,300,'alasan koreksi');

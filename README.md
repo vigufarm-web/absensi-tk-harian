@@ -35,9 +35,21 @@ Tautan karyawan adalah [Absensi Karyawan](https://vigufarm-web.github.io/absensi
 5. Di **Settings → Variables and Secrets** pada Worker, tambahkan `ADMIN_PASSWORD` (kata sandi minimal 12 karakter untuk akun `OJORA`) dan `PIN_SECRET` (nilai acak rahasia minimal 32 karakter untuk pembatasan percobaan). Pilih jenis **Secret**. Simpan kedua nilai di Cloudflare.
 6. Uji `/api/public` pada URL Worker. Tambah variabel GitHub Actions `CLOUDFLARE_API_URL` dengan origin Worker. Jalankan workflow **Terbitkan GitHub Pages**. Masuk ke panel admin untuk menentukan area absensi.
 
-Satu aplikasi memakai satu D1 khusus. Batas penyimpanan dan baca/tulis mengikuti paket Free. Gunakan foto profil terkompresi, satu per pendaftaran. Akses admin hanya aktif di tab yang digunakan untuk masuk.
+Absensi memakai satu D1 utama dan dapat membaca hingga empat D1 arsip. Batas penyimpanan dan baca/tulis mengikuti paket Free. Gunakan foto profil terkompresi, satu per pendaftaran. Akses admin hanya aktif di tab yang digunakan untuk masuk.
 
 Jika bundling Wrangler terhalang izin filesystem, kirim modul langsung memakai `node scripts/upload-d1-worker.mjs`. Perintah membaca `CLOUDFLARE_ACCOUNT_ID` dan `CLOUDFLARE_API_TOKEN` dari lingkungan. Gunakan token akun dengan izin **Workers Scripts: Edit** untuk langkah unggah ini. `--dry-run` memeriksa paket tanpa menghubungi Cloudflare.
+
+#### Arsip absensi
+
+Saat database utama mendekati batas, tambahkan binding `ABSENSI_ARCHIVE_1` sampai `ABSENSI_ARCHIVE_4` sesuai kebutuhan. Siapkan schema arsip dengan tiga migrasi D1 pertama. Salin hanya absensi masuk dan pulang yang lengkap, beserta aktivitas perangkat dan koreksi terkait. Pertahankan ID karyawan dan perangkat. Untuk referensi karyawan di arsip, salin nama dan divisi dengan foto kosong. Profil aktif, rekening, QR, dan catatan yang masih perlu dikoreksi berada di database utama.
+
+Tambahkan variabel Worker `ABSENSI_ARCHIVES` berupa JSON. Contoh satu arsip untuk Januari–Juni 2026:
+
+```json
+[{"slot":1,"from":"2026-01-01","to":"2026-06-30"}]
+```
+
+Rentang harus terpisah tanpa tanggal yang tumpang tindih. Gunakan tanggal yang sudah lewat minimal dua hari agar shift lintas tengah malam selesai. Setelah menyiapkan salinan, periksa jumlah baris, pasangan masuk/pulang, aktivitas, dan rekap di tab admin sebelum mempertimbangkan pengurangan data di database utama. Rekap mengambil data dari database utama dan arsip yang relevan. Saat satu catatan ada di keduanya, versi database utama yang tampil. Pencatatan scan dan koreksi tetap memakai database utama.
 
 ### Supabase (opsional)
 

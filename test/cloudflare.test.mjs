@@ -283,6 +283,64 @@ test('Worker D1 melindungi foto, mengatur geofence, dan mencatat scan yang berta
   await call('/api/admin/state',undefined,true,401);
 });
 
+test('rekap utama dan empat arsip digabung tanpa duplikasi dan hanya untuk admin',async t=>{
+  const migrations=await Promise.all(['0001_attendance','0002_scan_activity','0003_night_shift'].map(name=>
+    readFile(new URL(`../cloudflare/migrations/${name}.sql`,import.meta.url),'utf8')));
+  const origin='https://vigufarm-web.github.io', password='sandi-admin-arsip-uji';
+  const env={APP_ORIGIN:origin,ADMIN_PASSWORD:password,PIN_SECRET:'fixture-signing-secret-1234567890'};
+  function database(binding) {
+    const sqlite=new DatabaseSync(':memory:');
+    t.after(()=>sqlite.close());
+    sqlite.exec(migrations.join('\n'));
+    env[binding]=makeD1(sqlite);
+    return sqlite;
+  }
+  const main=database('ABSENSI_DB');
+  const days=['2026-09-28','2026-10-15','2026-11-09','2026-11-15'];
+  const archives=days.map((day,i)=>({slot:i+1,from:day,to:day}));
+  const archiveDbs=archives.map(({slot})=>database('ABSENSI_ARCHIVE_'+slot));
+  env.ABSENSI_ARCHIVES=JSON.stringify(archives);
+  function save(sqlite,id,day,hour) {
+    const time=Date.parse(day+'T07:00:00+07:00'), device='device-'+id;
+    sqlite.prepare("INSERT OR IGNORE INTO people(id,name,division,photo,registered_at,status) VALUES (?,?,'Pisang','',?,'active')")
+      .run(id,'Karyawan Uji '+id,time);
+    sqlite.prepare('INSERT OR IGNORE INTO scan_devices VALUES (?,?,1)').run(device,id);
+    sqlite.prepare('INSERT INTO attendance(person_id,day,in_at,out_at,action_id) VALUES(?,?,?,?,?)')
+      .run(id,day,time,time+hour*3_600_000,'change-'+id);
+    sqlite.prepare("INSERT INTO attendance_scans VALUES (?,?,'in',?,'lokasi-uji')").run(id,day,device);
+  }
+  archiveDbs.forEach((db,i)=>save(db,1,days[i],7));
+  save(main,1,days[2],8);
+  save(main,2,days[2],6);
+  save(main,1,'2026-12-02',8);
+  save(archiveDbs[2],3,days[2],7);
+  const worker=makeWorker(()=>Date.parse('2026-12-02T18:00:00+07:00'));
+  async function call(path,body,session) {
+    const headers={Origin:origin};
+    if (session) headers.Authorization='Bearer '+session;
+    if (body) headers['Content-Type']='application/json';
+    return worker.fetch(new Request('https://absensi.example.test'+path,
+      {method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined}),env);
+  }
+  const report='/api/admin/report?from=2026-09-28&to=2026-12-02';
+  assert.equal((await call(report)).status,401);
+  const {token}=await (await call('/api/admin/login',{username:'OJORA',password})).json();
+  const {rows}=await (await call(report,undefined,token)).json();
+  assert.equal(rows.length,7);
+  assert.deepEqual(rows.map(row=>row.day),['2026-12-02',days[3],days[2],days[2],days[2],days[1],days[0]]);
+  assert.equal(workMinutes(rows[2]),480);
+  assert.equal(workMinutes(rows[3]),360);
+  assert.equal(workMinutes(rows[4]),420);
+  assert.ok(rows.slice(2,5).every(row=>row.activity.in.sameGps===true));
+  assert.equal(rows[5].activity.in.sameGps,false);
+  assert.ok(rows.every(row=>!('photo' in row) && !('device_key' in row.activity.in)));
+  const current=await (await call('/api/admin/report?from=2026-12-02&to=2026-12-02',undefined,token)).json();
+  assert.equal(current.rows.length,1);
+  env.ABSENSI_ARCHIVES=JSON.stringify([...archives,{slot:5,from:'2026-11-22',to:'2026-11-22'}]);
+  assert.equal((await call(report,undefined,token)).status,503);
+  assert.equal((await call('/api/public')).status,200);
+});
+
 test('100 scan wajah menunggu giliran dan hanya dua sesi membuka kamera',async t=>{
   const sqlite=new DatabaseSync(':memory:');
   t.after(()=>sqlite.close());

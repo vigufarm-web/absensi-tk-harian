@@ -8,19 +8,24 @@ if (!dry && (!/^[a-f0-9]{32}$/i.test(account??'') || !credential)) {
 }
 const file=dry?'wrangler.example.json':'wrangler.local.json';
 const config=JSON.parse(await readFile(new URL('../cloudflare/'+file,import.meta.url),'utf8'));
-const [{binding,database_id}]=config.d1_databases;
+const databases=config.d1_databases;
+const slots=new Set(databases.map(item=>item.binding));
+if (databases.length>5 || slots.size!==databases.length || !slots.has('ABSENSI_DB') ||
+    databases.some(item=>!/^ABSENSI_(DB|ARCHIVE_[1-4])$/.test(item.binding)) ||
+    new Set(databases.map(item=>item.database_id)).size!==databases.length)
+  throw Error('Gunakan satu ABSENSI_DB dan maksimal empat binding ABSENSI_ARCHIVE yang berbeda.');
 const parts=new FormData();
 const metadata={
   main_module:'worker.mjs',
   compatibility_date:config.compatibility_date,
   keep_bindings:['secret_text'],
   bindings:[
-    {type:'d1',name:binding,id:database_id},
-    {type:'plain_text',name:'APP_ORIGIN',text:config.vars.APP_ORIGIN}
+    ...databases.map(({binding,database_id})=>({type:'d1',name:binding,id:database_id})),
+    ...Object.entries(config.vars).map(([name,text])=>({type:'plain_text',name,text}))
   ]
 };
 parts.set('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');
-for (const module of ['worker.mjs','rules.mjs','face.mjs']) {
+for (const module of ['worker.mjs','rules.mjs','face.mjs','reports.mjs']) {
   const source=await readFile(new URL('../cloudflare/'+module,import.meta.url));
   parts.set(module,new Blob([source],{type:'application/javascript+module'}),module);
 }
