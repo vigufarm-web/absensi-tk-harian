@@ -184,7 +184,7 @@ function startPublic() {
       const shift=data.nightShift?' shift malam':'';
       const messages={in:`Masuk${shift} ${clock(data.inAt)} WIB tercatat.`,
         started:`Masuk${shift} ${clock(data.inAt)} WIB sudah tercatat.`,
-        early:`Sudah absen masuk ${clock(data.inAt)} WIB. Absen keluar mulai ${withDate(data.earliest)}.`,
+        early:`Masuk ${clock(data.inAt)} WIB tercatat. Jam pulang belum tercatat. Scan pulang setelah jeda minimal 3 jam.`,
         out:`Keluar${shift} ${withDate(data.outAt)} tercatat.`,
         complete:`Sudah absen masuk ${clock(data.inAt)} dan keluar ${withDate(data.outAt)}.`};
       result.append(el('p',data.action==='night-complete'?
