@@ -148,12 +148,18 @@ function startPublic() {
   function route() {
     view=cloudUnconfigured?'':location.hash.slice(1);
     resetScan();
-    $('scan-panel').hidden=!['absensi','cek'].includes(view);
-    $('scan-title').textContent=view==='cek'?'Cek Absen':'Absensi';
-    $('scan-hint').textContent=view==='cek'?
-      'Scan QR name tag untuk melihat jam masuk dan keluar hari ini.' : 'Arahkan kamera ke QR pada name tag. HP harus berada di area absensi.';
+    const previous=view==='keluar-shift';
+    $('scan-panel').hidden=!['absensi','cek','keluar-shift'].includes(view);
+    $('scan-title').textContent=previous?'Keluar shift sebelumnya':view==='cek'?'Cek Absen':'Absensi';
+    $('scan-hint').textContent=previous?'Scan QR untuk mencatat jam keluar jika shift dimulai kemarin.':
+      view==='cek'?'Scan QR name tag untuk melihat jam masuk dan keluar hari ini.':
+        'Arahkan kamera ke QR pada name tag. HP harus berada di area absensi.';
+    $('shift-option').hidden=view!=='absensi' && !previous;
+    const shiftLink=$('shift-link');
+    shiftLink.href=previous?'#absensi':'#keluar-shift';
+    shiftLink.textContent=previous?'Absen hari ini':'Keluar shift sebelumnya';
     for (const link of document.querySelectorAll('[data-view]')) {
-      if (link.dataset.view===view) link.setAttribute('aria-current','page');
+      if (link.dataset.view===(previous?'absensi':view)) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
     }
     if (!$('scan-panel').hidden) {
@@ -161,7 +167,7 @@ function startPublic() {
       openCamera();
     }
   }
-  function scanComplete(data,card) {
+  function scanComplete(data) {
     const checkout=data.outAt!=null && workDate(data.outAt)!==data.day?
       `${clock(data.outAt)} WIB, ${formatDay(workDate(data.outAt))}`:`${clock(data.outAt)} WIB`;
     const earliest=workDate(data.earliest)!==data.day?
@@ -180,18 +186,7 @@ function startPublic() {
     }
     info.append(el('span',`${data.code} · ${data.division}`,'eyebrow'),el('h3',data.name));
     header.append(info);
-    result.append(header);
-    if (data.action==='choose') {
-      const previous=`Masuk shift sebelumnya ${formatDay(data.day)}, ${clock(data.inAt)} WIB.`;
-      result.append(el('p',data.complete?`${previous} Keluar ${checkout} sudah tercatat.`:previous));
-      const actions=el('div',null,'action-row');
-      if (!data.complete) actions.append(button('Catat keluar shift sebelumnya',()=>processScan(card,'previous-out',data.inAt)));
-      actions.append(button('Mulai absen hari ini',()=>processScan(card,'today-in',data.inAt),'outline'),
-        button('Batal',()=>{resetScan();openCamera();},'outline'));
-      result.append(actions);
-    } else {
-      result.append(el('p',messages[data.action]),button('Scan berikutnya',()=>{resetScan();openCamera();}));
-    }
+    result.append(header,el('p',messages[data.action]),button('Scan berikutnya',()=>{resetScan();openCamera();}));
     result.hidden=false;
   }
   function showToday(data) {
@@ -207,7 +202,7 @@ function startPublic() {
       button('Scan berikutnya',()=>{resetScan();openCamera();},'outline'));
     result.hidden=false;
   }
-  async function processScan(value,shiftChoice,shiftInAt) {
+  async function processScan(value) {
     stopCamera();
     const active=generation;
     start.hidden=true;
@@ -227,10 +222,11 @@ function startPublic() {
         throw new Error('Absensi wajib di area kantor. Izinkan akses lokasi, lalu scan ulang.');
       });
       if (active!==generation) return;
-      const data=await api('/api/attendance',{card:value,position,deviceId:attendanceDeviceId(),shiftChoice,shiftInAt});
+      const shiftChoice=view==='keluar-shift'?'previous-out':undefined;
+      const data=await api('/api/attendance',{card:value,position,deviceId:attendanceDeviceId(),shiftChoice});
       if (active!==generation) return;
       status('scan-status','');
-      scanComplete(data,value);
+      scanComplete(data);
     } catch (error) {
       if (active!==generation) return;
       start.hidden=false;

@@ -176,25 +176,27 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
       if (location !== 'inside') problem(422, messages[location]);
       const today=workDate(time), yesterday=adjacentDay(today,-1);
       const midnight=Date.parse(today+'T00:00:00+07:00');
-      const {shiftChoice,shiftInAt}=payload;
-      if (shiftChoice!==undefined && (!['previous-out','today-in'].includes(shiftChoice) || !previousDayEntry(shiftInAt,today)))
-        problem(409,'Pilihan shift kedaluwarsa. Scan ulang.');
+      const {shiftChoice}=payload;
+      let {shiftInAt}=payload;
       const read=db.prepare('SELECT * FROM attendance WHERE person_id=? AND day=?');
       const current=read.get(person.id,today);
-      const prior=shiftChoice || !current?read.get(person.id,yesterday):null;
+      const prior=shiftChoice?read.get(person.id,yesterday):null;
+      if (shiftChoice==='previous-out' && shiftInAt===undefined) {
+        if (!prior) problem(409,'Tidak ada absen masuk shift sebelumnya. Pilih Absen hari ini.');
+        shiftInAt=prior.in_at;
+      }
+      if (shiftChoice!==undefined && (!['previous-out','today-in'].includes(shiftChoice) || !previousDayEntry(shiftInAt,today)))
+        problem(409,'Pilihan shift kedaluwarsa. Scan ulang.');
       let day=today, row=current, action;
       if (shiftChoice==='previous-out') {
-        if (prior?.in_at!==shiftInAt || (current && prior.out_at===null)) problem(409,'Data shift berubah. Scan ulang.');
+        if (prior?.in_at!==shiftInAt) problem(409,'Data shift berubah. Scan ulang.');
+        if (current && prior.out_at===null) problem(409,'Absen hari ini sudah dimulai. Hubungi admin untuk koreksi jam keluar sebelumnya.');
         day=yesterday;
         row=prior;
         action=nextScan(rowView(prior),time);
       } else if (shiftChoice==='today-in') {
         if (!current && (prior?.in_at!==shiftInAt || (prior.out_at!==null && prior.out_at<midnight))) problem(409,'Data shift berubah. Scan ulang.');
         action=current?(current.out_at===null?'started':'complete'):'in';
-      } else if (!current && prior && (prior.out_at===null || prior.out_at>=midnight)) {
-        day=yesterday;
-        row=prior;
-        action='choose';
       } else action=nextScan(row && rowView(row),time);
       if (action === 'in') db.prepare('INSERT INTO attendance(person_id,day,in_at) VALUES(?,?,?)').run(person.id,day,time);
       if (action === 'out') db.prepare('UPDATE attendance SET out_at=? WHERE person_id=? AND day=?').run(time,person.id,day);

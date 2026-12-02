@@ -155,20 +155,28 @@ begin
       end if;
       select * into attendance_row from absensi_tkh.attendance
         where person_id=person.id and day=work_day;
-      if shift_choice is not null or attendance_row.in_at is null then
+      if shift_choice is not null then
         select * into prior_row from absensi_tkh.attendance where person_id=person.id and day=work_day-1;
       end if;
       if payload ? 'shiftChoice' then
         shift_entry := (payload->>'shiftInAt')::bigint;
+        if shift_choice='previous-out' and not (payload ? 'shiftInAt') then
+          if prior_row.in_at is null then
+            return absensi_tkh.fail(409,'Tidak ada absen masuk shift sebelumnya. Pilih Absen hari ini.');
+          end if;
+          shift_entry := absensi_tkh.millis(prior_row.in_at);
+        end if;
         if shift_choice is null or shift_choice not in ('previous-out','today-in') or shift_entry is null or
           shift_entry < absensi_tkh.millis(midnight)-86400000 or shift_entry >= absensi_tkh.millis(midnight) then
           return absensi_tkh.fail(409,'Pilihan shift kedaluwarsa. Scan ulang.');
         end if;
       end if;
       if shift_choice='previous-out' then
-        if shift_entry is distinct from absensi_tkh.millis(prior_row.in_at) or
-          (attendance_row.in_at is not null and prior_row.out_at is null) then
+        if shift_entry is distinct from absensi_tkh.millis(prior_row.in_at) then
           return absensi_tkh.fail(409,'Data shift berubah. Scan ulang.');
+        end if;
+        if attendance_row.in_at is not null and prior_row.out_at is null then
+          return absensi_tkh.fail(409,'Absen hari ini sudah dimulai. Hubungi admin untuk koreksi jam keluar sebelumnya.');
         end if;
         attendance_row := prior_row;
         work_day := work_day-1;
@@ -183,11 +191,6 @@ begin
         next_action := case when attendance_row.out_at is null then 'started' else 'complete' end;
       elsif shift_choice='today-in' and (shift_entry is distinct from absensi_tkh.millis(prior_row.in_at) or prior_row.out_at<midnight) then
         return absensi_tkh.fail(409,'Data shift berubah. Scan ulang.');
-      elsif shift_choice is null and attendance_row.in_at is null and prior_row.in_at is not null and
-        (prior_row.out_at is null or prior_row.out_at>=midnight) then
-        attendance_row := prior_row;
-        work_day := work_day-1;
-        next_action := 'choose';
       elsif attendance_row.in_at is null then
         insert into absensi_tkh.attendance(person_id,day,in_at) values(person.id,work_day,moment)
           returning * into attendance_row;

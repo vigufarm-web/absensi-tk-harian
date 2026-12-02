@@ -92,18 +92,20 @@ async function scan(db,input,now,secret) {
   const person=await db.prepare("SELECT id,name,division,photo FROM people WHERE card=? AND status='active'").bind(input.card).first();
   if (!person) problem(404,'QR tidak aktif atau tidak dikenali.');
   const today=workDate(now), yesterday=adjacentDay(today,-1), change=token();
-  const {shiftChoice,shiftInAt}=input;
-  if (shiftChoice!==undefined && (!['previous-out','today-in'].includes(shiftChoice) || !previousDayEntry(shiftInAt,today)))
-    problem(409,'Pilihan shift kedaluwarsa. Scan ulang.');
+  const {shiftChoice}=input;
+  let {shiftInAt}=input;
   const readDay=date=>db.prepare('SELECT day,in_at,out_at,action_id FROM attendance WHERE person_id=? AND day=?')
     .bind(person.id,date).first();
   const receipt=(record,action)=>({...publicPerson(person),...attendanceView(record),photo:person.photo,
     action,earliest:record.in_at+THREE_HOURS});
   const midnight=Date.parse(today+'T00:00:00+07:00');
-  if (!shiftChoice && !await readDay(today)) {
+  if (shiftChoice==='previous-out' && shiftInAt===undefined) {
     const prior=await readDay(yesterday);
-    if (prior && (prior.out_at===null || prior.out_at>=midnight)) return receipt(prior,'choose');
+    if (!prior) problem(409,'Tidak ada absen masuk shift sebelumnya. Pilih Absen hari ini.');
+    shiftInAt=prior.in_at;
   }
+  if (shiftChoice!==undefined && (!['previous-out','today-in'].includes(shiftChoice) || !previousDayEntry(shiftInAt,today)))
+    problem(409,'Pilihan shift kedaluwarsa. Scan ulang.');
   const date=shiftChoice==='previous-out'?yesterday:today;
   const activeCard=`EXISTS(SELECT 1 FROM people WHERE id=? AND card=? AND status='active')
     AND EXISTS(SELECT 1 FROM office WHERE slot=1 AND revision=?)`;
@@ -147,7 +149,8 @@ async function scan(db,input,now,secret) {
     const saved=await readDay(date);
     if (shiftChoice==='previous-out' && saved?.in_at===shiftInAt) {
       if (saved.out_at!==null) return receipt(saved,'complete');
-      if (now<saved.in_at+THREE_HOURS && !await readDay(today)) return receipt(saved,'early');
+      if (await readDay(today)) problem(409,'Absen hari ini sudah dimulai. Hubungi admin untuk koreksi jam keluar sebelumnya.');
+      if (now<saved.in_at+THREE_HOURS) return receipt(saved,'early');
     }
     if (shiftChoice==='today-in' && saved) return receipt(saved,saved.out_at===null?'started':'complete');
   }

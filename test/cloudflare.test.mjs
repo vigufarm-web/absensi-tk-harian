@@ -142,13 +142,11 @@ test('Worker D1 melindungi foto, mengatur geofence, dan mencatat scan yang berta
   await call('/api/check',{card:newTag.card},false,404);
   assert.equal((await call('/api/admin/report?from=2026-12-01&to=2026-12-31',undefined,true)).rows.length,3);
   now=Date.parse('2027-01-12T23:00:00+07:00');
-  const startTime=now;
   const shiftScan=(selection={},status=200)=>call('/api/attendance',{card:duplicateTag.card,deviceId:device2,
     position:{...zone,accuracy:4,timestamp:now},...selection},false,status);
   assert.equal((await shiftScan()).action,'in');
   now=Date.parse('2027-01-13T01:00:00+07:00');
-  const prior={shiftChoice:'previous-out',shiftInAt:startTime};
-  assert.equal((await shiftScan()).action,'choose');
+  const prior={shiftChoice:'previous-out'};
   assert.equal((await shiftScan(prior)).action,'early');
   now=Date.parse('2027-01-13T08:00:00+07:00');
   const endTime=now;
@@ -156,7 +154,6 @@ test('Worker D1 melindungi foto, mengatur geofence, dan mencatat scan yang berta
   assert.deepEqual(exits.map(row=>row.action).sort(),['complete','out']);
   assert.equal(exits[0].day,'2027-01-12');
   assert.equal(exits[0].outAt,endTime);
-  assert.equal((await shiftScan()).action,'choose');
   const today=await call('/api/check',{card:duplicateTag.card});
   assert.deepEqual([today.day,today.inAt,today.outAt,today.outPreviousShift],['2027-01-13',null,endTime,true]);
   session=(await call('/api/admin/login',{username:'OJORA',password})).token;
@@ -165,10 +162,9 @@ test('Worker D1 melindungi foto, mengatur geofence, dan mencatat scan yang berta
   assert.equal(workMinutes(overnight.rows[0]),540);
   assert.equal(totalWorkdays(overnight.rows),1);
   assert.equal(overnight.rows[0].activity.out.number,2);
-  const startNew={shiftChoice:'today-in',shiftInAt:startTime};
-  assert.equal((await shiftScan(startNew)).action,'in');
+  assert.equal((await shiftScan()).action,'in');
   now+=THREE_HOURS;
-  assert.equal((await shiftScan(startNew)).action,'started');
+  assert.equal((await shiftScan(prior)).action,'complete');
   assert.equal((await shiftScan()).action,'out');
   now=Date.parse('2027-01-14T23:00:00+07:00');
   assert.equal((await shiftScan()).action,'in');
@@ -178,6 +174,18 @@ test('Worker D1 melindungi foto, mengatur geofence, dan mencatat scan yang berta
   const corrected=await call('/api/admin/report?from=2027-01-14&to=2027-01-15',undefined,true);
   assert.equal(workMinutes(corrected.rows[0]),540);
   assert.equal(corrected.rows[0].corrected,true);
+  now=Date.parse('2027-01-18T15:23:00+07:00');
+  const noPrevious=await shiftScan(prior,409);
+  assert.match(noPrevious.error,/Tidak ada absen masuk shift sebelumnya/);
+  assert.equal((await shiftScan()).action,'in');
+  now=Date.parse('2027-01-19T08:23:00+07:00');
+  const nextMorning=await Promise.all([shiftScan(),shiftScan()]);
+  assert.deepEqual(nextMorning.map(row=>row.action).sort(),['early','in']);
+  assert.ok(nextMorning.every(row=>row.day==='2027-01-19' && row.inAt===now));
+  assert.match((await shiftScan(prior,409)).error,/Absen hari ini sudah dimulai/);
+  session=(await call('/api/admin/login',{username:'OJORA',password})).token;
+  const days=await call('/api/admin/report?from=2027-01-18&to=2027-01-19',undefined,true);
+  assert.deepEqual(days.rows.map(row=>[row.day,row.outAt]),[['2027-01-19',null],['2027-01-18',null]]);
   const pendingArchive=await call('/api/admin/register',{name:'Arsip Uji',division:'Padi',photo},true,201);
   await call('/api/admin/person/'+pendingArchive.id+'/deactivate',{},true);
   const reregistered=await call('/api/admin/register',{name:'Arsip Uji',division:'Padi',photo},true,201);
@@ -217,12 +225,9 @@ test('100 karyawan memindai serentak tanpa absen dobel',async t=>{
   const insResults=await Promise.all(cards.map((card,i)=>request(card,i)));
   const msIn=Math.round(performance.now()-started);
   assert.equal(insResults.filter(row=>row.action==='in').length,count);
-  const previousIn=now;
   now=Date.parse('2027-01-13T08:00:00+07:00');
-  const choices=await Promise.all(cards.map((card,i)=>request(card,i)));
-  assert.equal(choices.filter(row=>row.action==='choose').length,count);
   const ending=performance.now();
-  const outResults=await Promise.all(cards.map((card,i)=>request(card,i,{shiftChoice:'previous-out',shiftInAt:previousIn})));
+  const outResults=await Promise.all(cards.map((card,i)=>request(card,i,{shiftChoice:'previous-out'})));
   const msOut=Math.round(performance.now()-ending);
   assert.equal(outResults.filter(row=>row.action==='out' && workMinutes(row)===540).length,count);
   assert.equal(sqlite.prepare('SELECT count(*) n FROM attendance').get().n,count);
