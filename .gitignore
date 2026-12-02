@@ -10,3 +10,4 @@ dist/
 .wrangler/
 .dev.vars*
 cloudflare/wrangler.local.json
+__pycache__/

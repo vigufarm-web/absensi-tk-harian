@@ -66,6 +66,7 @@ export async function startAdmin() {
   const officeGps=$('find-office'), officeSave=$('save-office');
   let officeBusy=false;
   const personDialog=$('person-dialog'), tagDialog=$('tag-dialog'), correctionDialog=$('correction-dialog');
+  const faceDialog=$('face-dialog');
   const registerDialog=$('register-dialog'), register=$('register'), preview=$('photo-preview');
   const closeRegister=$('close-register');
   const photoInputs=[register.elements.cameraPhoto,register.elements.photo];
@@ -79,6 +80,11 @@ export async function startAdmin() {
     $('admin-dashboard').hidden=false;
     $('login-panel').hidden=true;
     $('logout').hidden=false;
+    const method=$('attendance-method');
+    method.hidden=!workerEnabled;
+    method.textContent=state.face?.required
+      ? (state.face.ready?'Absensi menggunakan scan wajah.':'Pemroses wajah belum siap. Hubungi admin.')
+      : (state.face?.ready?'Absensi menggunakan QR. Pendaftaran wajah tersedia.':'Absensi menggunakan QR. Pemroses wajah belum terhubung.');
     if (!reportForm.elements.month.options.length) {
       setPeriodFields(reportForm,state.today);
       for (const name of state.divisions) {
@@ -94,7 +100,7 @@ export async function startAdmin() {
       $('admin-dashboard').hidden=true;
       $('login-panel').hidden=false;
       $('logout').hidden=true;
-      for (const dialog of [registerDialog,personDialog,tagDialog,correctionDialog]) if(dialog.open) dialog.close();
+      for (const dialog of [registerDialog,personDialog,tagDialog,correctionDialog,faceDialog]) if(dialog.open) dialog.close();
       status('login-status','Sesi habis. Silakan masuk lagi.',true);
     } else alert(error.message,true);
   }
@@ -222,7 +228,9 @@ export async function startAdmin() {
       const actions=el('div',null,'action-row');
       const badge=el('span',labels[p.status],`badge ${p.status}`);
       actions.append(badge,button(p.status==='pending'?'Periksa':'Buka data',()=>editPerson(p),'outline'));
-      if (p.status==='active') actions.append(button('Name tag',()=>showTag(p.id).catch(noticeError)));
+      if (p.status==='active' && !state.face?.required) actions.append(button('Name tag',()=>showTag(p.id).catch(noticeError)));
+      if (p.status==='active' && state.face?.ready) actions.append(
+        button(p.face_registered?'Kelola wajah':'Daftarkan wajah',()=>showFaceEnrollment(p),'outline'));
       row.append(info,actions);
       list.append(row);
     }
@@ -257,7 +265,8 @@ export async function startAdmin() {
     reviewLabel.prepend(reviewed);
     reviewLabel.className='wide check-label';
     const actions=el('div',null,'wide action-row');
-    if (p.status!=='active') actions.append(submit(p.status==='inactive'?'Aktifkan dan buat QR':'Setujui dan buat QR','approve'));
+    if (p.status!=='active') actions.append(submit(state.face?.required?'Aktifkan karyawan':
+      p.status==='inactive'?'Aktifkan dan buat QR':'Setujui dan buat QR','approve'));
     actions.append(submit('Simpan isian','save'));
     if (['pending','returned'].includes(p.status)) actions.append(submit('Kembalikan','return'));
     const feedback=el('p',null,'wide status');
@@ -279,7 +288,7 @@ export async function startAdmin() {
     showDuplicates();
     form.append(field('Nama lengkap',name),field('Divisi',division),field('Nomor rekening',bank),
       field('Catatan verifikasi',note),duplicateStatus,reviewLabel,feedback,actions);
-    if (p.status==='active') {
+    if (p.status==='active' && !state.face?.required) {
       actions.append(button('Ganti QR',async event=>{
         if (!confirm('QR lama akan berhenti berlaku. Buat pengganti sekarang?')) return;
         event.currentTarget.disabled=true;
@@ -293,7 +302,7 @@ export async function startAdmin() {
     }
     if (p.status!=='inactive') {
       actions.append(button('Hapus karyawan',async ()=>{
-        if (!confirm(`Hapus ${p.name} dari daftar karyawan? Kartu berhenti berlaku. Riwayat absensi tetap tersimpan.`)) return;
+        if (!confirm(`Arsipkan ${p.name}? Riwayat absensi tetap tersimpan.`)) return;
         for (const action of actions.querySelectorAll('button')) action.disabled=true;
         try {
           await api(`/api/admin/person/${p.id}/deactivate`,{});
@@ -323,10 +332,11 @@ export async function startAdmin() {
         personDialog.close();
         if (mode==='approve') {
           $('people-filter').value='active';
-          await showTag(p.id,true);
+          if (!state.face?.required) await showTag(p.id,true);
         }
         await load();
-        alert(mode==='approve'?'Karyawan aktif. Name tag siap dicetak.':'Data karyawan tersimpan.');
+        alert(mode==='approve'?(state.face?.required?'Karyawan aktif. Daftarkan wajah dari daftar karyawan.':
+          'Karyawan aktif. Name tag siap dicetak.'):'Data karyawan tersimpan.');
       } catch(error) {
         feedback.textContent=error.message;
         feedback.classList.add('error');
@@ -336,6 +346,58 @@ export async function startAdmin() {
     });
     host.append(head,photo,form);
     personDialog.showModal();
+  }
+
+  function showFaceEnrollment(person) {
+    const path=`/api/admin/person/${person.id}`;
+    const host=$('face-content'), head=el('div',null,'section-head');
+    head.append(el('h2','Registrasi wajah'),close(faceDialog));
+    const camera=el('div',null,'face-capture'), info=el('p',null,'status');
+    camera.hidden=true;
+    info.setAttribute('role','status');
+    const controller=new AbortController();
+    faceDialog.addEventListener('close',()=>{controller.abort();host.replaceChildren();},{once:true});
+    const begin=button(person.face_registered?'Daftarkan ulang':'Mulai scan',async()=>{
+      begin.disabled=true;
+      if (remove) remove.disabled=true;
+      try {
+        info.textContent='Menyiapkan kamera…';
+        const {queuedCapture}=await import('./face-scan.js');
+        controller.signal.throwIfAborted();
+        await queuedCapture({
+          host:camera,signal:controller.signal,
+          join:()=>api(path+'/face-start',{}),
+          poll:proof=>api(path+'/face-queue',{proof}),
+          cancel:proof=>api(path+'/face-cancel',{proof}),
+          finish:(proof,frames)=>api(path+'/face-enroll',{proof,frames}),
+          status:message=>{if (!controller.signal.aborted) info.textContent=message;}
+        });
+        if (faceDialog.open) faceDialog.close();
+        await load();
+        alert('Wajah terdaftar untuk '+person.name+'.');
+      } catch(error) {
+        if (!controller.signal.aborted) info.textContent=error.message;
+      } finally { begin.disabled=false;if (remove) remove.disabled=false; }
+    });
+    const remove=person.face_registered?button('Hapus data wajah',async()=>{
+      if (!confirm(`Hapus data pengenal wajah untuk ${person.name}?`)) return;
+      remove.disabled=true;
+      begin.disabled=true;
+      try {
+        await api(path+'/face-remove',{});
+        if (faceDialog.open) faceDialog.close();
+        await load();
+        alert('Data wajah dihapus.');
+      } catch(error) { info.textContent=error.message; }
+      finally { remove.disabled=false; begin.disabled=false; }
+    },'outline'):null;
+    const buttons=el('div',null,'action-row');
+    buttons.append(begin);
+    if (remove) buttons.append(remove);
+    host.replaceChildren(head,el('p',`${person.name} · ${person.code}`),
+      el('p','Minta karyawan yang tertera mengikuti instruksi kamera. Data pengenal wajah disimpan pada komputer pemroses.'),
+      buttons,info,camera);
+    faceDialog.showModal();
   }
 
   async function showTag(id,issued=false) {

@@ -1,6 +1,7 @@
 import { adjacentDay, bankMatchSql, duplicatePeopleSql, duplicatePersonWarning, locationStatus, nameMatchSql, periodFor, positionKey,
   saveScanDeviceSql, scanActivitySql, securityScanPlan, THREE_HOURS, todayAttendance, todayAttendanceSql, validDeviceId,
   validPoint, withScanActivity, workDate } from './rules.mjs';
+import { faceStatus, faceService } from './face.mjs';
 
 const divisions=['Pisang','Padi','Infra','GIS','Kantor & Gudang','Keamanan','Lainnya'];
 const adminUsername='OJORA';
@@ -80,17 +81,25 @@ async function applyRate(db,key,maximum,span,now) {
   if (row.count>maximum) problem(429,'Terlalu banyak percobaan. Coba lagi nanti.');
 }
 
-async function scan(db,input,now,secret) {
-  if (typeof input.card!=='string' || !cardPattern.test(input.card)) problem(404,'QR tidak dikenali.');
+async function attendanceZone(db,position,now) {
   const zone=await db.prepare('SELECT lat,lng,radius,revision FROM office WHERE slot=1').first();
-  const check=locationStatus(zone,input.position,now);
+  const check=locationStatus(zone,position,now);
   const errors={unconfigured:'Area absensi belum ditetapkan admin.',
     stale:'Posisi belum terbaca. Absensi wajib di area kantor. Aktifkan lokasi, lalu coba lagi.',
     outside:'Absensi wajib di area kantor.',
     uncertain:'Absensi wajib di area kantor. Dekati bagian tengah area atau coba dari tempat yang lebih terbuka.'};
   if (check!=='inside') problem(422,errors[check]);
-  const person=await db.prepare("SELECT id,name,division,photo FROM people WHERE card=? AND status='active'").bind(input.card).first();
-  if (!person) problem(404,'QR tidak aktif atau tidak dikenali.');
+  return zone;
+}
+
+async function scan(db,input,now,secret,faceId=null) {
+  const biometric=faceId!==null;
+  if (!biometric && (typeof input.card!=='string' || !cardPattern.test(input.card))) problem(404,'QR tidak dikenali.');
+  const zone=await attendanceZone(db,input.position,now);
+  const person=await (biometric
+    ? db.prepare("SELECT p.id,p.name,p.division,p.photo FROM people p JOIN face_enrollments f ON f.person_id=p.id WHERE p.id=? AND p.status='active'").bind(faceId)
+    : db.prepare("SELECT id,name,division,photo FROM people WHERE card=? AND status='active'").bind(input.card)).first();
+  if (!person) problem(404,biometric?'Wajah belum terdaftar sebagai karyawan aktif.':'QR tidak aktif atau tidak dikenali.');
   const today=workDate(now), yesterday=adjacentDay(today,-1), change=token();
   const {shiftChoice}=input;
   const identity={...publicPerson(person),photo:person.photo};
@@ -109,9 +118,10 @@ async function scan(db,input,now,secret) {
   if (plan.row) return receipt(plan.row,plan.action);
 
   const date=plan.previous?yesterday:today;
-  const activeCard=`EXISTS(SELECT 1 FROM people WHERE id=? AND card=? AND division=? AND status='active')
+  const proof=biometric?'EXISTS(SELECT 1 FROM face_enrollments f WHERE f.person_id=people.id)':'card=?';
+  const activeCard=`EXISTS(SELECT 1 FROM people WHERE id=? AND ${proof} AND division=? AND status='active')
     AND EXISTS(SELECT 1 FROM office WHERE slot=1 AND revision=?)`;
-  const cardArgs=[person.id,input.card,person.division,zone.revision];
+  const cardArgs=[person.id,...(biometric?[]:[input.card]),person.division,zone.revision];
   const confirmation=Number(shiftChoice!==undefined);
   const attendance=plan.previous
     ? db.prepare(`UPDATE attendance SET out_at=?,action_id=?
@@ -158,7 +168,7 @@ async function scan(db,input,now,secret) {
   return receipt(record,action==='early' && confirmation?'started':action);
 }
 
-export function makeWorker(clock=Date.now) {
+export function makeWorker(clock=Date.now,send=fetch) {
   return {
     async fetch(request,env) {
       const origin=request.headers.get('Origin');
@@ -175,12 +185,49 @@ export function makeWorker(clock=Date.now) {
         const db=env.ABSENSI_DB;
         const url=new URL(request.url), path=url.pathname, method=request.method;
         const now=clock(), today=workDate(now);
+        const face=faceStatus(env);
+        const faces=faceService({db,env,now,digest,token,problem,send});
         if (!db || !allowed || (env.ADMIN_PASSWORD?.length??0)<12 || (env.PIN_SECRET?.length??0)<32)
           problem(503,'Penyimpanan belum siap. Hubungi admin.');
         if (method==='POST' && origin!==allowed) problem(403,'Buka aplikasi dari link resmi.');
         if (method==='GET' && path==='/api/public') {
           await db.prepare('SELECT slot FROM office LIMIT 1').first();
-          return reply({divisions});
+          return reply({divisions,face,serverTime:now});
+        }
+        if (method==='POST' && face.required && ['/api/attendance','/api/check'].includes(path))
+          problem(403,'Absensi memakai scan wajah. Muat ulang halaman.');
+        if (method==='POST' && ['/api/face/start','/api/face/queue','/api/face/cancel','/api/face/finish','/api/face/shift'].includes(path)) {
+          if (!face.required || !face.ready) problem(503,'Scan wajah karyawan belum aktif.');
+          const input=await parseBody(request);
+          if (path==='/api/face/shift') {
+            const {person_id}=await faces.consume(input.proof,'shift');
+            if (!Number.isSafeInteger(person_id) || input.shiftChoice===undefined) problem(400,'Pilihan shift belum diisi.');
+            return reply(await scan(db,input,now,env.PIN_SECRET,person_id));
+          }
+          const {purpose}=input;
+          if (!['attendance','check'].includes(purpose)) problem(400,'Pilih layanan scan wajah.');
+          if (path==='/api/face/cancel') return reply(await faces.cancelQueue(input.proof,purpose));
+          if (path==='/api/face/queue') return reply(await faces.queueStatus(input.proof,purpose));
+          if (purpose==='attendance') await attendanceZone(db,input.position,now);
+          if (path==='/api/face/start') {
+            const ip=await digest(env.PIN_SECRET+(request.headers.get('CF-Connecting-IP')??'unknown'));
+            await applyRate(db,`face:${ip}`,240,60_000,now);
+            return reply(await faces.joinQueue(purpose));
+          }
+          const verified=await faces.verify(input,purpose);
+          if (verified.state==='retry') return reply(verified,202);
+          if (!Number.isSafeInteger(verified.personId) || verified.personId<1) problem(422,'Wajah belum dikenali.');
+          if (purpose==='check') {
+            const record=await db.prepare(todayAttendanceSql+
+              " WHERE p.id=? AND p.status='active' AND EXISTS(SELECT 1 FROM face_enrollments WHERE person_id=p.id)")
+              .bind(adjacentDay(today,-1),Date.parse(today+'T00:00:00+07:00'),today,verified.personId).first();
+            if (!record) problem(404,'Wajah belum terdaftar sebagai karyawan aktif.');
+            return reply(todayAttendance(record.name,today,record));
+          }
+          const result=await scan(db,input,now,env.PIN_SECRET,verified.personId);
+          if (['ask-night','night-complete'].includes(result.action))
+            result.shiftProof=(await faces.issue('shift',verified.personId)).proof;
+          return reply(result);
         }
         if (method==='POST' && path==='/api/attendance') return reply(await scan(db,await parseBody(request),now,env.PIN_SECRET));
         if (method==='POST' && path==='/api/check') {
@@ -230,12 +277,13 @@ export function makeWorker(clock=Date.now) {
           return reply({ok:true});
         }
         if (method==='GET' && path==='/api/admin/state') {
+          const fields='id,name,division,bank,status,note,registered_at';
           const state=await db.batch([
-            db.prepare('SELECT id,name,division,bank,status,note,registered_at FROM people ORDER BY id DESC'),
+            db.prepare(`SELECT ${fields}${face.ready?', EXISTS(SELECT 1 FROM face_enrollments WHERE person_id=people.id) AS face_registered':''} FROM people ORDER BY id DESC`),
             db.prepare('SELECT lat,lng,radius FROM office WHERE slot=1')
           ]);
           return reply({people:state[0].results.map(p=>({...p,...publicPerson(p)})),office:state[1].results[0]??null,
-            today,period:periodFor(today),divisions});
+            today,period:periodFor(today),divisions,face});
         }
         if (method==='POST' && path==='/api/admin/office') {
           const {lat,lng,radius}=await parseBody(request);
@@ -277,7 +325,7 @@ export function makeWorker(clock=Date.now) {
           if (!result[0].meta.changes) problem(409,'Periksa apakah absensi sudah lengkap, selisihnya kurang dari tiga jam, atau jam keluar melewati masuk shift berikutnya.');
           return reply({ok:true});
         }
-        const match=path.match(/^\/api\/admin\/person\/(\d+)\/(photo|nametag|edit|rotate|deactivate)$/);
+        const match=path.match(/^\/api\/admin\/person\/(\d+)\/(photo|nametag|edit|rotate|deactivate|face-start|face-queue|face-cancel|face-enroll|face-remove)$/);
         if (!match) problem(404,'Halaman tidak ditemukan.');
         const id=Number(match[1]), action=match[2];
         const person=await db.prepare('SELECT id,name,division,status,card FROM people WHERE id=?').bind(id).first();
@@ -287,17 +335,54 @@ export function makeWorker(clock=Date.now) {
           return reply({photo});
         }
         if (method==='GET' && action==='nametag') {
+          if (face.required) problem(403,'Karyawan memakai scan wajah.');
           if (person.status!=='active') problem(409,'Name tag hanya tersedia untuk karyawan aktif.');
           return reply({...publicPerson(person),card:person.card});
         }
         if (method==='POST' && action==='rotate') {
+          if (face.required) problem(403,'Karyawan memakai scan wajah.');
           const r=await db.prepare("UPDATE people SET card=?,pin_salt=NULL,pin_hash=NULL WHERE id=? AND status='active'").bind(card(),id).run();
           if (!r.meta.changes) problem(409,'Aktifkan karyawan dahulu.');
           return reply({ok:true});
         }
         if (method==='POST' && action==='deactivate') {
+          if (face.ready && await db.prepare('SELECT person_id FROM face_enrollments WHERE person_id=?').bind(id).first()) {
+            await faces.remove(id);
+            await db.prepare('DELETE FROM face_enrollments WHERE person_id=?').bind(id).run();
+          }
           const r=await db.prepare("UPDATE people SET status='inactive',card=NULL,pin_hash=NULL,pin_salt=NULL,pending_key=NULL WHERE id=? AND status<>'inactive'").bind(id).run();
           if (!r.meta.changes) problem(409,'Karyawan sudah diarsipkan.');
+          return reply({ok:true});
+        }
+        if (method==='POST' && action==='face-start') {
+          if (person.status!=='active') problem(409,'Aktifkan karyawan dahulu.');
+          return reply(await faces.joinQueue('enroll',id));
+        }
+        if (method==='POST' && action==='face-queue') {
+          if (person.status!=='active') problem(409,'Aktifkan karyawan dahulu.');
+          return reply(await faces.queueStatus((await parseBody(request)).proof,'enroll',id));
+        }
+        if (method==='POST' && action==='face-cancel') {
+          return reply(await faces.cancelQueue((await parseBody(request)).proof,'enroll',id));
+        }
+        if (method==='POST' && action==='face-enroll') {
+          if (person.status!=='active') problem(409,'Aktifkan karyawan dahulu.');
+          const result=await faces.verify(await parseBody(request),'enroll',id);
+          if (result.state==='retry') return reply(result,202);
+          if (result.ok!==true) problem(503,'Registrasi wajah belum tersimpan.');
+          try {
+            const saved=await db.prepare(`INSERT INTO face_enrollments SELECT id FROM people WHERE id=? AND status='active'
+              ON CONFLICT(person_id) DO UPDATE SET person_id=excluded.person_id`).bind(id).run();
+            if (!saved.meta.changes) problem(409,'Status karyawan berubah. Muat ulang daftar.');
+          } catch (error) {
+            await faces.remove(id);
+            throw error;
+          }
+          return reply({ok:true});
+        }
+        if (method==='POST' && action==='face-remove') {
+          await faces.remove(id);
+          await db.prepare('DELETE FROM face_enrollments WHERE person_id=?').bind(id).run();
           return reply({ok:true});
         }
         if (method==='POST' && action==='edit') {

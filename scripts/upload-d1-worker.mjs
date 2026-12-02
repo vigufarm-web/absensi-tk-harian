@@ -20,7 +20,7 @@ const metadata={
   ]
 };
 parts.set('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');
-for (const module of ['worker.mjs','rules.mjs']) {
+for (const module of ['worker.mjs','rules.mjs','face.mjs']) {
   const source=await readFile(new URL('../cloudflare/'+module,import.meta.url));
   parts.set(module,new Blob([source],{type:'application/javascript+module'}),module);
 }

@@ -56,6 +56,10 @@ async function workerApi(path,payload) {
     return {ok:true};
   }
   if (/\/person\/\d+\/nametag$/.test(path)) return makeNameTag(value);
+  if (path==='/api/public' && !Number.isFinite(value.serverTime)) {
+    const sentAt=Date.parse(response.headers.get('Date')??'');
+    if (Number.isFinite(sentAt)) value.serverTime=sentAt;
+  }
   return value;
 }
 

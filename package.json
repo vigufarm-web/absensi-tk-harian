@@ -12,6 +12,7 @@
     "build:pages": "node scripts/build-pages.mjs"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "0.10.21",
     "exceljs": "4.4.0",
     "jspdf": "4.2.1",
     "jspdf-autotable": "5.0.9",

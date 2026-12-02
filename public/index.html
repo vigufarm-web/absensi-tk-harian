@@ -31,7 +31,7 @@
       <nav class="quick-grid" aria-label="Menu absensi">
         <a class="quick-card primary" href="#absensi" data-view="absensi">
           <span class="menu-icon qr-icon" aria-hidden="true"></span>
-          <strong>Absensi</strong><span>Scan QR name tag untuk masuk atau keluar.</span>
+          <strong>Absensi</strong><span id="attendance-link-hint">Scan QR name tag untuk masuk atau keluar.</span>
         </a>
         <a class="quick-card" href="#cek" data-view="cek">
           <span class="menu-icon check-icon" aria-hidden="true">✓</span>
@@ -44,6 +44,7 @@
           <a class="quiet-link" href="#">Tutup</a></div>
         <p id="scan-hint">Arahkan kamera ke QR pada name tag.</p>
         <div id="camera-box" class="camera" hidden><video id="camera" autoplay muted playsinline aria-label="Kamera pemindai QR"></video><div class="finder" aria-hidden="true"></div></div>
+        <div id="face-capture" class="face-capture" hidden></div>
         <div class="action-row"><button type="button" id="start-scan">Buka kamera</button></div>
         <p id="scan-status" class="status" role="status"></p>
         <div id="scan-result" class="result" hidden></div>
@@ -79,6 +80,7 @@
             <button type="button" id="refresh-people" class="outline">Muat ulang</button>
           </div>
         </div>
+        <p id="attendance-method" class="muted" role="status" hidden></p>
         <div class="toolrow">
           <label>Cari karyawan<input type="search" id="people-search" placeholder="Nama, kode, atau divisi"></label>
           <label>Status<select id="people-filter"><option value="all">Daftar karyawan</option><option value="pending">Menunggu verifikasi</option><option value="active">Aktif</option><option value="returned">Dikembalikan</option><option value="inactive">Arsip karyawan</option></select></label>
@@ -145,6 +147,7 @@
     </div>
     <dialog id="person-dialog"><div id="person-content"></div></dialog>
     <dialog id="tag-dialog"><div id="tag-content"></div></dialog>
+    <dialog id="face-dialog"><div id="face-content"></div></dialog>
     <dialog id="correction-dialog"><div id="correction-content"></div></dialog>
   </main>
   <footer class="wrap footer"><span>PT Vigu Farm Indonesia</span><span>Waktu Indonesia Barat</span></footer>

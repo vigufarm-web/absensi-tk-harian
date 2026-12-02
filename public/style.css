@@ -85,6 +85,9 @@ textarea { min-height: 4.3rem; resize: vertical; }
 .warning { color: #795119; }
 .camera { position: relative; width: min(100%,30rem); background: var(--ink); border-radius: .7rem; overflow: hidden; margin: .8rem 0; }
 .camera video { display: block; width: 100%; min-height: 12rem; max-height: 65dvh; object-fit: cover; }
+.face-capture { width: min(100%,26rem); margin: .8rem 0; }
+.face-camera { display: block; width: 100%; max-height: 52dvh; border-radius: .7rem; background: var(--ink); object-fit: contain; transform: scaleX(-1); }
+.face-capture progress { display: block; width: 100%; margin: .55rem 0; accent-color: var(--green); }
 .finder { position: absolute; inset: 18% 25%; border: 2px dashed white; border-radius: .7rem; box-shadow: 0 0 0 100px #0003; pointer-events: none; }
 .result { background: #edf7f0; padding: 1rem; border-radius: .65rem; margin-top: 1rem; }
 .result h3 { font-size: 1.45rem; }
