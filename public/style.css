@@ -124,7 +124,20 @@ th { font-weight: 680; background: var(--paper); }
 dialog { width: min(39rem, calc(100% - 1.2rem)); max-height: 90dvh; overflow: auto; border: 1px solid var(--line); border-radius: .8rem; padding: 1.2rem; color: var(--ink); }
 dialog::backdrop { background: #10231bcc; }
 dialog .portrait { margin-top: .75rem; }
-.tag-preview { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; margin: .85rem 0; }
+#tag-dialog { width: min(59rem, calc(100% - 1.2rem)); }
+.tag-picker-list { max-height: min(45dvh, 23rem); margin-top: .55rem; overflow: auto; }
+.tag-choice { padding: .55rem .35rem; border-bottom: 1px solid var(--line); cursor: pointer; }
+.tag-choice input { flex: none; }
+.tag-choice small { display: block; }
+.tag-preview { display: flex; flex-direction: column; gap: 1rem; margin: .85rem 0; overflow-x: auto; }
+.tag-page + .tag-page { border-top: 1px solid var(--line); padding-top: .7rem; }
+.tag-sheet { display: grid; width: max-content; min-width: 100%; justify-content: center; gap: 1rem; }
+.tag-sheet-pairs { grid-template-columns: repeat(2,max-content); }
+.tag-sheet-pairs:has(.tag-pair:only-child) { grid-template-columns: max-content; }
+.tag-sheet-aligned { grid-template-columns: repeat(4,54mm); }
+.tag-sheet-backs { direction: rtl; }
+.tag-side { direction: ltr; }
+.tag-pair { display: grid; grid-template-columns: repeat(2,54mm); gap: .6rem; }
 .tag-side-label { margin: 0 0 .4rem; text-align: center; color: var(--muted); font-size: .85rem; font-weight: 650; }
 .nametag {
   --tag-green: #10552f;
@@ -214,14 +227,16 @@ dialog .portrait { margin-top: .75rem; }
   .person-row { align-items: flex-start; flex-direction: column; }
 }
 @media print {
-  @page { size: A4; margin: 12mm; }
+  @page { size: A4 landscape; margin: 12mm; }
   body { background: white; color: black; }
   .masthead,.footer,.page-head,#admin-dashboard,#login-panel,.print-hide,#person-dialog,#correction-dialog { display: none !important; }
   #admin-app { width: auto; margin: 0; padding: 0; }
   dialog#tag-dialog[open] { display: block; position: static; width: auto; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: visible; }
   dialog::backdrop { display: none; }
-  #tag-dialog .tag-preview { display: block; margin: 0; }
-  #tag-dialog .tag-sheet { display: block; width: 54mm; margin: 0 auto; break-inside: avoid; }
-  #tag-dialog .tag-sheet + .tag-sheet { break-before: page; }
+  #tag-dialog .tag-preview { display: block; margin: 0; overflow: visible; }
+  #tag-dialog .tag-page { padding: 0; border: 0; break-inside: avoid; }
+  #tag-dialog .tag-page + .tag-page { break-before: page; }
+  #tag-dialog .tag-sheet { width: auto; min-width: 0; gap: 4mm; }
+  #tag-dialog .tag-pair { gap: 3mm; }
   #tag-dialog .nametag { width: 54mm; height: 86mm; margin: 0; break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
