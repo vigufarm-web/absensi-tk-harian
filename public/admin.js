@@ -233,7 +233,7 @@ export async function startAdmin() {
       const actions=el('div',null,'action-row');
       const badge=el('span',labels[p.status],`badge ${p.status}`);
       actions.append(badge,button(p.status==='pending'?'Periksa':'Buka data',()=>editPerson(p),'outline'));
-      if (p.status==='active' && !state.face?.required) actions.append(button('Name tag',()=>showTag(p.id).catch(noticeError)));
+      if (p.status==='active' && !state.face?.required) actions.append(button('Kartu ID',()=>showTag(p.id).catch(noticeError)));
       if (p.status==='active' && state.face?.ready) actions.append(
         button(p.face_registered?'Kelola wajah':'Daftarkan wajah',()=>showFaceEnrollment(p),'outline'));
       row.append(info,actions);
@@ -341,7 +341,7 @@ export async function startAdmin() {
         }
         await load();
         alert(mode==='approve'?(state.face?.required?'Karyawan aktif. Daftarkan wajah dari daftar karyawan.':
-          'Karyawan aktif. Name tag siap dicetak.'):'Data karyawan tersimpan.');
+          'Karyawan aktif. Kartu ID siap dicetak.'):'Data karyawan tersimpan.');
       } catch(error) {
         feedback.textContent=error.message;
         feedback.classList.add('error');
@@ -409,12 +409,12 @@ export async function startAdmin() {
     const path=`/api/admin/person/${id}`;
     const host=$('tag-content');
     const title=el('div',null,'section-head print-hide');
-    title.append(el('h2','Name tag'),close(tagDialog));
+    title.append(el('h2','Kartu ID karyawan'),close(tagDialog));
     host.replaceChildren(title);
-    const preview=el('div');
+    const preview=el('div',null,'tag-preview');
     host.append(preview);
     const controls=el('div',null,'action-row print-hide');
-    const print=button('Cetak name tag',()=>window.print());
+    const print=button('Cetak dua sisi',()=>window.print());
     print.disabled=true;
     const printStatus=el('p',null,'status print-hide');
     printStatus.setAttribute('role','status');
@@ -427,30 +427,44 @@ export async function startAdmin() {
     try {
       const r=await api(path+'/nametag');
       if (!preview.isConnected) return;
-      const tag=el('article',null,'nametag'), mark=el('div',null,'tag-info'), identity=el('div',null,'tag-identity');
+      const front=el('article',null,'nametag tag-front'), back=el('article',null,'nametag tag-back');
+      const mark=el('div',null,'tag-info'), identity=el('div',null,'tag-identity');
       const portrait=el('img',null,'tag-photo'), img=el('img',null,'tag-qr');
-      const heading=el('h2',r.name,r.name.length>54?'tag-name-long':r.name.length>29?'tag-name-medium':undefined);
+      const heading=el('h3',r.name,r.name.length>54?'tag-name-long':r.name.length>29?'tag-name-medium':undefined);
       mark.append(heading,el('p',r.division));
       portrait.alt='Foto '+r.name;
       img.src=r.qr;
-      img.alt='QR name tag '+r.code;
+      img.alt='QR absensi '+r.code;
       identity.append(portrait,mark);
-      const banner=el('header',null,'tag-header'), slot=el('span',null,'lanyard-slot');
-      slot.setAttribute('aria-hidden','true');
-      const brand=el('div',null,'tag-brand'), logo=el('img',null,'tag-logo');
+      const banner=el('header',null,'tag-brand'), logo=el('img',null,'tag-logo'), company=el('div');
       logo.src=$('brand-logo').src;
       logo.alt='';
-      brand.append(logo,el('p','PT VIGU FARM INDONESIA','tag-company'));
-      banner.append(slot,brand);
+      company.append(el('strong','VIGU FARM'),el('p','PT VIGU FARM INDONESIA','tag-company'));
+      banner.append(logo,company);
+
+      const code=el('footer',null,'tag-code');
+      code.append(el('span','NIK'),el('strong',r.code));
+      front.append(banner,identity,code);
+
       const qrWrap=el('div',null,'tag-credential');
-      qrWrap.append(img,el('strong',r.code,'tag-code'));
-      tag.append(banner,identity,qrWrap);
-      preview.append(tag);
+      qrWrap.append(img);
+      back.append(el('h3','KARTU ABSENSI','tag-back-heading'),qrWrap,
+        el('p','Pindai QR saat masuk dan pulang kerja.','tag-instruction'));
+
+      for (const [label,side] of [['Depan',front],['Belakang',back]]) {
+        const slot=el('span',null,'lanyard-slot');
+        slot.setAttribute('aria-hidden','true');
+        side.append(slot);
+        side.setAttribute('aria-label','Sisi '+label.toLowerCase());
+        const sheet=el('div',null,'tag-sheet');
+        sheet.append(el('p',label,'tag-side-label print-hide'),side);
+        preview.append(sheet);
+      }
       const photoData=cloudEnabled?await api(path+'/photo'):null;
       portrait.src=photoData?.photo ?? path+'/photo';
       await Promise.all([img.decode(),portrait.decode(),logo.decode()]);
       print.disabled=false;
-      printStatus.textContent='';
+      printStatus.textContent='Halaman 1 depan, halaman 2 belakang. Untuk cetak bolak-balik, pilih sisi panjang dan ukuran 100%.';
     } catch(error) {
       if (!preview.isConnected) return;
       if (error.status===401) return noticeError(error);
