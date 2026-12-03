@@ -492,8 +492,10 @@ export async function startAdmin() {
 
     const qrWrap=el('div',null,'tag-credential');
     qrWrap.append(img);
+    const backCode=el('p',null,'tag-back-code');
+    backCode.append(el('span','NIK'),el('strong',r.code));
     back.append(el('h3','KARTU ABSENSI','tag-back-heading'),qrWrap,
-      el('p','Pindai QR saat masuk dan pulang kerja.','tag-instruction'));
+      backCode,el('p','Pindai QR saat masuk dan pulang kerja.','tag-instruction'));
 
     const sides=[['Depan',front],['Belakang',back]].map(([label,side])=>{
       const slot=el('span',null,'lanyard-slot');

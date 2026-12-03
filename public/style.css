@@ -197,7 +197,10 @@ dialog .portrait { margin-top: .75rem; }
 .tag-back-heading { margin: 0 0 3.9mm; color: var(--tag-yellow); font-size: 8.6pt; font-weight: 850; letter-spacing: .17em; }
 .tag-credential { display: grid; place-items: center; width: 34mm; height: 34mm; border: .7mm solid var(--tag-yellow); border-radius: 3mm; background: white; }
 .tag-qr { display: block; width: 30.6mm; height: 30.6mm; image-rendering: pixelated; }
-.tag-instruction { margin: 3.5mm 0 0; font-size: 7pt; font-weight: 650; line-height: 1.35; }
+.tag-back-code { display: flex; align-items: baseline; justify-content: center; gap: 1.5mm; margin: 3mm 0 0; }
+.tag-back-code span { color: var(--tag-yellow); font-size: 6pt; font-weight: 750; letter-spacing: .16em; }
+.tag-back-code strong { font-size: 9pt; letter-spacing: .1em; }
+.tag-instruction { margin: 2mm 0 0; font-size: 7pt; font-weight: 650; line-height: 1.35; }
 .matrix-view { margin: 1rem 0; }
 .matrix-legend { display: flex; flex-wrap: wrap; gap: .35rem; margin: .55rem 0; }
 .matrix-legend span { padding: .22rem .5rem; border-radius: .3rem; font-size: .82rem; }
