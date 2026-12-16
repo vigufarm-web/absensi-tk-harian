@@ -11,7 +11,7 @@ import { adjacentDay, duplicatePeopleSql, duplicatePersonWarning, locationStatus
   withScanActivity, workDate } from './cloudflare/rules.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
-const divisionNames = ['Pisang', 'Padi', 'Infra', 'GIS', 'Kantor & Gudang', 'Keamanan', 'Lainnya'];
+const divisionNames = ['Pisang', 'Padi', 'Infra', 'GIS', 'Kantor & Gudang', 'Keamanan', 'Alat Berat & Kendaraan', 'Lainnya'];
 const cookieAge = 8 * 60 * 60;
 const sha = value => createHash('sha256').update(value).digest();
 const same = (a, b) => timingSafeEqual(sha(a), sha(b));
@@ -157,7 +157,7 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
   };
   const office = () => db.prepare('SELECT lat,lng,radius FROM office WHERE slot=1').get();
   const getPerson = id => {
-    const p = db.prepare('SELECT id,name,division,bank,status,card FROM people WHERE id=?').get(id);
+    const p = db.prepare('SELECT id,name,division,bank,status,card,length(photo)>0 AS has_photo FROM people WHERE id=?').get(id);
     if (!p) problem(404, 'Karyawan tidak ditemukan.');
     return p;
   };
@@ -181,7 +181,7 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
       const read=db.prepare('SELECT * FROM attendance WHERE person_id=? AND day=?');
       const current=read.get(person.id,today);
       const {photo}=db.prepare('SELECT photo FROM people WHERE id=?').get(person.id);
-      const identity={...publicPerson(person),photo:photoPrefix+Buffer.from(photo).toString('base64')};
+      const identity={...publicPerson(person),photo:photo.length ? photoPrefix+Buffer.from(photo).toString('base64') : ''};
       let plan={};
       if (person.division==='Keamanan') {
         const prior=read.get(person.id,yesterday);
@@ -281,7 +281,7 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
         const p = await body(req);
         const name = shortText(p.name,100,'Nama');
         const division = checkDivision(p.division);
-        const image = jpeg(p.photo);
+        const image = p.type==='daily' ? Buffer.alloc(0) : jpeg(p.photo);
         const id = tx(() => {
           const existing = db.prepare("SELECT id FROM people WHERE status='pending' AND name=? COLLATE NOCASE AND division=? AND photo=?")
             .get(name,division,image);
@@ -291,9 +291,9 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
         return json(res,201,{ id, registration:`DFT-${String(id).padStart(6,'0')}`, status:'pending' });
       }
       if (method === 'GET' && path === '/api/admin/state') {
-        const people = db.prepare('SELECT id,name,division,bank,status,note,registered_at FROM people ORDER BY id DESC').all();
+        const people = db.prepare('SELECT id,name,division,bank,status,note,registered_at,length(photo)>0 AS has_photo FROM people ORDER BY id DESC').all();
         return json(res,200,{ people:people.map(p=>({...p,...publicPerson(p)})), office:office() ?? null,
-          today:workDate(now()), period:periodFor(workDate(now())), divisions:divisionNames });
+          today:workDate(now()), period:periodFor(workDate(now())), divisions:divisionNames, dailyRegistration:true });
       }
       if (method === 'POST' && path === '/api/admin/logout') {
         await body(req);
@@ -320,7 +320,8 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
         }
         if (method === 'GET' && action === 'nametag') {
           if (person.status !== 'active') problem(409,'Name tag hanya tersedia untuk karyawan aktif.');
-          return json(res,200,{ ...publicPerson(person), qr:await QRCode.toDataURL(person.card,{ width:320,margin:4 }) });
+          return json(res,200,{ ...publicPerson(person), has_photo:person.has_photo,
+            qr:await QRCode.toDataURL(person.card,{ width:320,margin:4 }) });
         }
         if (method === 'POST' && action === 'deactivate') {
           await body(req);
@@ -338,7 +339,7 @@ export function buildServer({ dbFile, adminPassword, origin, now = Date.now }) {
           const input = await body(req);
           const name = shortText(input.name,100,'Nama'), division = checkDivision(input.division);
           const bank = typeof input.bank === 'string' ? input.bank.trim().replace(/[ -]/g,'') : '';
-          if ((input.mode === 'approve' || person.status === 'active' || bank) && !/^\d{5,30}$/.test(bank))
+          if ((bank || (person.has_photo && (input.mode === 'approve' || person.status === 'active'))) && !/^\d{5,30}$/.test(bank))
             problem(400,'Isi nomor rekening dengan 5–30 angka.');
           const note = String(input.note ?? '').trim().slice(0,300);
           tx(() => {
