@@ -4,7 +4,7 @@ import { adjacentDay, bankMatchSql, duplicatePeopleSql, duplicatePersonWarning, 
 import { faceStatus, faceService } from './face.mjs';
 import { attendanceReport } from './reports.mjs';
 
-const divisions=['Pisang','Padi','Infra','GIS','Kantor & Gudang','Keamanan','Lainnya'];
+const divisions=['Pisang','Padi','Infra','GIS','Kantor & Gudang','Keamanan','Alat Berat & Kendaraan','Lainnya'];
 const adminUsername='OJORA';
 const photoPrefix='data:image/jpeg;base64,';
 const cardPattern=/^TKH1:[A-Za-z0-9_-]{32}$/;
@@ -261,7 +261,8 @@ export function makeWorker(clock=Date.now,send=fetch) {
         if (!hash||!await db.prepare('SELECT token FROM sessions WHERE token=? AND expires>?').bind(hash,now).first())
           problem(401,'Masuk sebagai admin.');
         if (method==='POST' && path==='/api/admin/register') {
-          const input=await parseBody(request), name=label(input.name,100,'nama'), div=division(input.division), photo=jpeg(input.photo);
+          const input=await parseBody(request), name=label(input.name,100,'nama'), div=division(input.division);
+          const photo=input.type==='daily'?'':jpeg(input.photo);
           const key=await digest(JSON.stringify([name.toLowerCase(),div,photo]));
           const existing=await db.prepare("SELECT id FROM people WHERE pending_key=?").bind(key).first();
           if (existing) return reply({id:existing.id,registration:`DFT-${String(existing.id).padStart(6,'0')}`,status:'pending'},201);
@@ -278,13 +279,13 @@ export function makeWorker(clock=Date.now,send=fetch) {
           return reply({ok:true});
         }
         if (method==='GET' && path==='/api/admin/state') {
-          const fields='id,name,division,bank,status,note,registered_at';
+          const fields="id,name,division,bank,status,note,registered_at,photo<>'' AS has_photo";
           const state=await db.batch([
             db.prepare(`SELECT ${fields}${face.ready?', EXISTS(SELECT 1 FROM face_enrollments WHERE person_id=people.id) AS face_registered':''} FROM people ORDER BY id DESC`),
             db.prepare('SELECT lat,lng,radius FROM office WHERE slot=1')
           ]);
           return reply({people:state[0].results.map(p=>({...p,...publicPerson(p)})),office:state[1].results[0]??null,
-            today,period:periodFor(today),divisions,face});
+            today,period:periodFor(today),divisions,face,dailyRegistration:true});
         }
         if (method==='POST' && path==='/api/admin/office') {
           const {lat,lng,radius}=await parseBody(request);
@@ -324,7 +325,7 @@ export function makeWorker(clock=Date.now,send=fetch) {
         const match=path.match(/^\/api\/admin\/person\/(\d+)\/(photo|nametag|edit|rotate|deactivate|face-start|face-queue|face-cancel|face-enroll|face-remove)$/);
         if (!match) problem(404,'Halaman tidak ditemukan.');
         const id=Number(match[1]), action=match[2];
-        const person=await db.prepare('SELECT id,name,division,status,card FROM people WHERE id=?').bind(id).first();
+        const person=await db.prepare("SELECT id,name,division,status,card,photo<>'' AS has_photo FROM people WHERE id=?").bind(id).first();
         if (!person) problem(404,'Karyawan tidak ditemukan.');
         if (method==='GET' && action==='photo') {
           const {photo}=await db.prepare('SELECT photo FROM people WHERE id=?').bind(id).first();
@@ -333,7 +334,7 @@ export function makeWorker(clock=Date.now,send=fetch) {
         if (method==='GET' && action==='nametag') {
           if (face.required) problem(403,'Karyawan memakai scan wajah.');
           if (person.status!=='active') problem(409,'Name tag hanya tersedia untuk karyawan aktif.');
-          return reply({...publicPerson(person),card:person.card});
+          return reply({...publicPerson(person),card:person.card,has_photo:person.has_photo});
         }
         if (method==='POST' && action==='rotate') {
           if (face.required) problem(403,'Karyawan memakai scan wajah.');
@@ -386,7 +387,8 @@ export function makeWorker(clock=Date.now,send=fetch) {
           if (!['approve','save','return'].includes(mode)) problem(400,'Tindakan tidak valid.');
           const bank=typeof input.bank==='string'?input.bank.trim().replace(/[ -]/g,''):'';
           const note=String(input.note??'').trim().slice(0,300);
-          if ((mode==='approve'||person.status==='active'||bank)&&!/^\d{5,30}$/.test(bank)) problem(400,'Isi rekening dengan 5–30 angka.');
+          if ((bank || (person.has_photo && (mode==='approve'||person.status==='active')))&&!/^\d{5,30}$/.test(bank))
+            problem(400,'Isi rekening dengan 5–30 angka.');
           if (mode==='approve'&&person.status==='active') problem(409,'Pendaftaran sudah disetujui.');
           if (mode==='return'&&(!note||!['pending','returned'].includes(person.status))) problem(409,'Pendaftaran yang dikembalikan harus disertai catatan.');
           const checkDuplicates=mode!=='return'&&input.reviewed!==true;
