@@ -140,6 +140,9 @@
         <form id="register" class="form-grid">
           <label>Nama lengkap<input name="name" maxlength="100" required></label>
           <label>Divisi<select name="division" required><option value="">Pilih divisi</option></select></label>
+          <label class="wide" id="employee-type" hidden>Jenis pegawai<select name="type">
+            <option value="daily">Pegawai Harian</option><option value="monthly">Pegawai Bulanan</option>
+          </select></label>
           <p class="wide status warning" id="register-duplicate" role="status"></p>
           <label>Ambil foto dari kamera<input name="cameraPhoto" type="file" accept="image/*" capture="user"></label>
           <label>Pilih foto dari perangkat<input name="photo" type="file" accept="image/*"></label>

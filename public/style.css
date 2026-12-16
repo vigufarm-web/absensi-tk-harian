@@ -131,35 +131,28 @@ dialog .portrait { margin-top: .75rem; }
 .tag-choice small { display: block; }
 .tag-preview { display: flex; flex-direction: column; gap: 1rem; margin: .85rem 0; overflow-x: auto; }
 .tag-page + .tag-page { border-top: 1px solid var(--line); padding-top: .7rem; }
-.tag-sheet { display: grid; width: max-content; min-width: 100%; justify-content: center; gap: 1rem; }
-.tag-sheet-pairs { grid-template-columns: repeat(2,max-content); }
-.tag-sheet-pairs:has(.tag-pair:only-child) { grid-template-columns: max-content; }
-.tag-sheet-aligned { grid-template-columns: repeat(4,54mm); }
-.tag-sheet-backs { direction: rtl; }
-.tag-side { direction: ltr; }
-.tag-pair { display: grid; grid-template-columns: repeat(2,54mm); gap: .6rem; }
+.tag-sheet {
+  display: grid; width: max-content; min-width: 100%; justify-content: center;
+  grid-template-columns: repeat(4,54mm); gap: 1rem;
+}
 .tag-side-label { margin: 0 0 .4rem; text-align: center; color: var(--muted); font-size: .85rem; font-weight: 650; }
 .nametag {
-  --tag-green: #10552f;
-  --tag-ink: #103a25;
-  --tag-yellow: #f6e64c;
-  --tag-lime: #91be26;
   position: relative;
-  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.9mm;
   width: 54mm;
   height: 86mm;
+  padding: 9.5mm 3mm 3mm;
   overflow: hidden;
-  border: .25mm solid var(--tag-green);
+  border: .25mm solid var(--green);
+  border-bottom: 2mm solid var(--green);
+  background: white;
+  color: var(--ink);
   text-align: center;
-  line-height: 1.2;
-}
-.nametag::before,.nametag::after { position: absolute; inset: 0; z-index: -1; content: ""; }
-.tag-front { background: #fff; color: var(--tag-ink); }
-.tag-front::before { background: var(--tag-lime); clip-path: polygon(0 0,100% 0,100% 31%,0 42%); }
-.tag-front::after { background: var(--tag-green); clip-path: polygon(0 0,100% 0,100% 25%,0 36%); }
-.tag-front .tag-brand::before {
-  position: absolute; inset: 0; z-index: -1; content: "";
-  background: var(--tag-yellow); clip-path: polygon(0 35.8%,100% 24.8%,100% 29.5%,0 40.5%);
+  line-height: 1.15;
 }
 .lanyard-slot {
   position: absolute;
@@ -172,35 +165,16 @@ dialog .portrait { margin-top: .75rem; }
   border: .25mm dashed #62947a;
   border-radius: 50%;
 }
-.tag-brand { display: flex; align-items: center; gap: 2.4mm; padding: 9.4mm 3.6mm 0; text-align: left; color: #fff; }
-.tag-logo { width: 12.6mm; height: 14mm; padding: 1.2mm; object-fit: contain; border-radius: 1.9mm; background: #fff; }
-.tag-brand strong { display: block; font-size: 11.1pt; font-weight: 850; letter-spacing: .075em; }
-.nametag .tag-company { margin: .7mm 0 0; color: var(--tag-yellow); font-size: 4.85pt; font-weight: 750; letter-spacing: .08em; }
-.tag-identity { display: flex; flex-direction: column; align-items: center; gap: 2.8mm; padding: 3.2mm 3.6mm 0; }
 .tag-info { width: 100%; overflow-wrap: anywhere; }
-.tag-info h3 { margin: 0; color: var(--tag-ink); font-size: 11pt; line-height: 1.08; font-weight: 850; text-transform: uppercase; }
+.tag-info h3 { margin: 0; color: var(--ink); font-size: 11pt; font-weight: 850; }
 .tag-info .tag-name-medium { font-size: 9.1pt; }
 .tag-info .tag-name-long { font-size: 7.5pt; }
-.tag-info p { margin: 1.15mm 0 0; color: var(--tag-green); font-size: 7pt; font-weight: 700; }
-.tag-photo { width: 20.25mm; height: 27mm; flex: none; object-fit: cover; background: #ece8d5; border: .7mm solid #fff; border-radius: 3mm; box-shadow: 0 .8mm var(--tag-lime); }
-.tag-code {
-  position: absolute; inset: auto 0 0;
-  display: flex; align-items: center; justify-content: center; gap: 1.6mm;
-  height: 9.3mm; border-top: .9mm solid var(--tag-yellow);
-  background: var(--tag-green); color: #fff;
-}
-.tag-code span { color: var(--tag-yellow); font-size: 6pt; font-weight: 750; letter-spacing: .18em; }
-.tag-code strong { font-size: 10pt; letter-spacing: .1em; }
-.tag-back { display: flex; flex-direction: column; align-items: center; padding: 13mm 4.5mm 0; background: var(--tag-green); color: #fff; }
-.tag-back::before { background: var(--tag-yellow); clip-path: polygon(0 94%,100% 83%,100% 87%,0 98%); }
-.tag-back::after { background: var(--tag-lime); clip-path: polygon(0 100%,100% 89.5%,100% 91.2%,16% 100%); }
-.tag-back-heading { margin: 0 0 3.9mm; color: var(--tag-yellow); font-size: 8.6pt; font-weight: 850; letter-spacing: .17em; }
-.tag-credential { display: grid; place-items: center; width: 34mm; height: 34mm; border: .7mm solid var(--tag-yellow); border-radius: 3mm; background: white; }
-.tag-qr { display: block; width: 30.6mm; height: 30.6mm; image-rendering: pixelated; }
-.tag-back-code { display: flex; align-items: baseline; justify-content: center; gap: 1.5mm; margin: 3mm 0 0; }
-.tag-back-code span { color: var(--tag-yellow); font-size: 6pt; font-weight: 750; letter-spacing: .16em; }
-.tag-back-code strong { font-size: 9pt; letter-spacing: .1em; }
-.tag-instruction { margin: 2mm 0 0; font-size: 7pt; font-weight: 650; line-height: 1.35; }
+.tag-info p { margin: 1mm 0 0; color: var(--green); font-size: 8pt; font-weight: 700; }
+.tag-code { margin: 0; color: var(--green); font-size: 7pt; }
+.tag-code strong { display: block; margin-top: .5mm; font-size: 9pt; letter-spacing: .045em; }
+.tag-photo { width: 18mm; height: 22mm; flex: none; object-fit: cover; border-radius: 1.5mm; }
+.tag-qr { display: block; width: 25mm; height: 25mm; flex: none; image-rendering: pixelated; }
+.tag-daily .tag-qr { width: 32mm; height: 32mm; }
 .matrix-view { margin: 1rem 0; }
 .matrix-legend { display: flex; flex-wrap: wrap; gap: .35rem; margin: .55rem 0; }
 .matrix-legend span { padding: .22rem .5rem; border-radius: .3rem; font-size: .82rem; }
@@ -240,6 +214,5 @@ dialog .portrait { margin-top: .75rem; }
   #tag-dialog .tag-page { padding: 0; border: 0; break-inside: avoid; }
   #tag-dialog .tag-page + .tag-page { break-before: page; }
   #tag-dialog .tag-sheet { width: auto; min-width: 0; gap: 4mm; }
-  #tag-dialog .tag-pair { gap: 3mm; }
   #tag-dialog .nametag { width: 54mm; height: 86mm; margin: 0; break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }

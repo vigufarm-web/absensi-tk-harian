@@ -7,7 +7,7 @@ import { adjacentDay, duplicatePersonWarning } from './period-rules.js';
 
 const labels={pending:'Menunggu verifikasi',active:'Aktif',returned:'Dikembalikan',inactive:'Arsip'};
 const close = dialog => button('Tutup',() => dialog.close(),'outline');
-const cardsPerSheet={paired:4,aligned:8};
+const cardsPerSheet=8;
 
 function field(text, input) {
   const label=el('label',text);
@@ -76,11 +76,20 @@ export async function startAdmin() {
   const reportFilter=$('report-status-filter'), divisionFilter=$('report-division');
   const reportPerson=$('report-person'), exportExcel=$('export-excel'), exportPdf=$('export-pdf');
 
+  const needsPhoto=()=>!state?.dailyRegistration || register.elements.type.value==='monthly';
+  function showPhotoInputs() {
+    for (const input of photoInputs) input.closest('label').hidden=!needsPhoto();
+    preview.hidden=!needsPhoto() || !preview.hasAttribute('src');
+  }
+  register.elements.type.addEventListener('change',showPhotoInputs);
+
   async function load() {
     state=await api('/api/admin/state');
     $('admin-dashboard').hidden=false;
     $('login-panel').hidden=true;
     $('logout').hidden=false;
+    $('employee-type').hidden=!state.dailyRegistration;
+    showPhotoInputs();
     const method=$('attendance-method');
     method.hidden=!workerEnabled;
     if (!state.face?.ready) {
@@ -160,7 +169,7 @@ export async function startAdmin() {
       const photo=await compressedPhoto;
       if (selectedPhoto!==file) return;
       preview.src=photo;
-      preview.hidden=false;
+      preview.hidden=!needsPhoto();
       status('register-status','');
     } catch (error) {
       if (selectedPhoto===file) status('register-status',error.message,true);
@@ -174,12 +183,15 @@ export async function startAdmin() {
     status('register-status','Menyimpan pendaftaran…');
     try {
       const {name,division}=register.elements;
-      if (!selectedPhoto) throw Error('Ambil atau pilih foto karyawan.');
-      const result=await api('/api/admin/register',{name:name.value,division:division.value,photo:await compressedPhoto});
+      const monthly=needsPhoto();
+      if (monthly && !selectedPhoto) throw Error('Ambil atau pilih foto pegawai bulanan.');
+      const result=await api('/api/admin/register',{name:name.value,division:division.value,
+        type:monthly?'monthly':'daily',photo:monthly?await compressedPhoto:undefined});
       register.reset();
       selectedPhoto=compressedPhoto=null;
       preview.hidden=true;
       preview.removeAttribute('src');
+      showPhotoInputs();
       status('register-status','');
       status('register-duplicate','');
       registerDialog.close();
@@ -236,11 +248,12 @@ export async function startAdmin() {
       const row=el('article',null,'person-row');
       const info=el('div');
       info.append(el('h3',p.name),el('p',`${p.code} · ${p.division}`,'muted'));
+      if (p.has_photo!==undefined) info.append(el('p',p.has_photo?'Pegawai Bulanan':'Pegawai Harian','muted'));
       const actions=el('div',null,'action-row');
       const badge=el('span',labels[p.status],`badge ${p.status}`);
       actions.append(badge,button(p.status==='pending'?'Periksa':'Buka data',()=>editPerson(p),'outline'));
       if (p.status==='active' && !state.face?.required) actions.append(button('Kartu ID',()=>showTag(p.id).catch(noticeError)));
-      if (p.status==='active' && state.face?.ready) actions.append(
+      if (p.status==='active' && p.has_photo!==0 && state.face?.ready) actions.append(
         button(p.face_registered?'Kelola wajah':'Daftarkan wajah',()=>showFaceEnrollment(p),'outline'));
       row.append(info,actions);
       list.append(row);
@@ -254,10 +267,13 @@ export async function startAdmin() {
     head.append(el('h2',p.status==='pending'?'Verifikasi pendaftaran':'Data karyawan'),close(personDialog));
     const photo=el('img',null,'portrait');
     const photoPath=`/api/admin/person/${p.id}/photo`;
-    if (cloudEnabled) api(photoPath).then(data=>{photo.src=data.photo;}).catch(error=>{
+    photo.hidden=p.has_photo===0 || cloudEnabled;
+    if (p.has_photo!==0 && cloudEnabled) api(photoPath).then(data=>{
+      if (data.photo) { photo.src=data.photo; photo.hidden=false; }
+    }).catch(error=>{
       if (personDialog.open) alert(error.message,true);
     });
-    else photo.src=photoPath;
+    else if (p.has_photo!==0) photo.src=photoPath;
     photo.alt='Foto pendaftaran';
     const form=el('form',null,'form-grid');
     const name=input('name',p.name), division=el('select'), bank=input('bank',p.bank ?? '');
@@ -297,8 +313,9 @@ export async function startAdmin() {
     name.addEventListener('input',showDuplicates);
     bank.addEventListener('input',showDuplicates);
     showDuplicates();
-    form.append(field('Nama lengkap',name),field('Divisi',division),field('Nomor rekening',bank),
-      field('Catatan verifikasi',note),duplicateStatus,reviewLabel,feedback,actions);
+    form.append(field('Nama lengkap',name),field('Divisi',division));
+    if (p.has_photo!==0 || p.bank) form.append(field('Nomor rekening',bank));
+    form.append(field('Catatan verifikasi',note),duplicateStatus,reviewLabel,feedback,actions);
     if (p.status==='active' && !state.face?.required) {
       actions.append(button('Ganti QR',async event=>{
         if (!confirm('QR lama akan berhenti berlaku. Buat pengganti sekarang?')) return;
@@ -469,69 +486,42 @@ export async function startAdmin() {
 
   async function loadTag(id) {
     const path=`/api/admin/person/${id}`;
-    const [r,photoData]=await Promise.all([api(path+'/nametag'),cloudEnabled?api(path+'/photo'):null]);
-    const front=el('article',null,'nametag tag-front'), back=el('article',null,'nametag tag-back');
-    const mark=el('div',null,'tag-info'), identity=el('div',null,'tag-identity');
-    const portrait=el('img',null,'tag-photo'), img=el('img',null,'tag-qr');
+    const r=await api(path+'/nametag');
+    const hasPossiblePhoto=r.has_photo!==0;
+    const photoSource=hasPossiblePhoto?(cloudEnabled?(await api(path+'/photo')).photo:path+'/photo'):'';
+    const tag=el('article',null,photoSource?'nametag tag-monthly':'nametag tag-daily');
+    tag.setAttribute('aria-label',`Kartu ${r.name}`);
+    const mark=el('div',null,'tag-info'), img=el('img',null,'tag-qr');
     const heading=el('h3',r.name,r.name.length>54?'tag-name-long':r.name.length>29?'tag-name-medium':undefined);
+    const slot=el('span',null,'lanyard-slot');
+    slot.setAttribute('aria-hidden','true');
+    const code=el('p',null,'tag-code');
+    code.append(el('span','No. Karyawan'),el('strong',r.code));
     mark.append(heading,el('p',r.division));
-    portrait.alt='Foto '+r.name;
-    portrait.src=photoData?.photo ?? path+'/photo';
     img.src=r.qr;
     img.alt='QR absensi '+r.code;
-    identity.append(portrait,mark);
-
-    const banner=el('header',null,'tag-brand'), logo=el('img',null,'tag-logo'), company=el('div');
-    logo.src=$('brand-logo').src;
-    logo.alt='';
-    company.append(el('strong','VIGU FARM'),el('p','PT VIGU FARM INDONESIA','tag-company'));
-    banner.append(logo,company);
-    const code=el('footer',null,'tag-code');
-    code.append(el('span','NIK'),el('strong',r.code));
-    front.append(banner,identity,code);
-
-    const qrWrap=el('div',null,'tag-credential');
-    qrWrap.append(img);
-    const backCode=el('p',null,'tag-back-code');
-    backCode.append(el('span','NIK'),el('strong',r.code));
-    back.append(el('h3','KARTU ABSENSI','tag-back-heading'),qrWrap,
-      backCode,el('p','Pindai QR saat masuk dan pulang kerja.','tag-instruction'));
-
-    const sides=[['Depan',front],['Belakang',back]].map(([label,side])=>{
-      const slot=el('span',null,'lanyard-slot');
-      slot.setAttribute('aria-hidden','true');
-      side.append(slot);
-      side.setAttribute('aria-label','Sisi '+label.toLowerCase());
-      const column=el('div',null,'tag-side');
-      column.append(el('p',label,'tag-side-label print-hide'),side);
-      return column;
-    });
-    await Promise.all([img.decode(),portrait.decode(),logo.decode()]);
-    return sides;
+    tag.append(slot,mark,code);
+    const ready=[img.decode()];
+    if (photoSource) {
+      const portrait=el('img',null,'tag-photo');
+      portrait.alt='Foto '+r.name;
+      portrait.src=photoSource;
+      tag.append(portrait);
+      ready.push(portrait.decode());
+    }
+    tag.append(img);
+    await Promise.all(ready);
+    return tag;
   }
 
-  function drawTagSheets(preview,cards,layout) {
+  function drawTagSheets(preview,cards) {
     const pages=document.createDocumentFragment();
     let pageNumber=0;
-    function addPage(cells,style,label='') {
-      const page=el('section',null,'tag-page'), sheet=el('div',null,'tag-sheet '+style);
-      page.append(el('p',`Halaman ${++pageNumber}${label}`,'tag-side-label print-hide'),sheet);
-      sheet.append(...cells);
+    for (let i=0;i<cards.length;i+=cardsPerSheet) {
+      const page=el('section',null,'tag-page'), sheet=el('div',null,'tag-sheet');
+      page.append(el('p',`Halaman ${++pageNumber}`,'tag-side-label print-hide'),sheet);
+      sheet.append(...cards.slice(i,i+cardsPerSheet));
       pages.append(page);
-    }
-    const perSheet=cardsPerSheet[layout];
-    for (let i=0;i<cards.length;i+=perSheet) {
-      const group=cards.slice(i,i+perSheet);
-      if (layout==='paired') {
-        addPage(group.map(sides=>{
-          const pair=el('div',null,'tag-pair');
-          pair.append(...sides);
-          return pair;
-        }),'tag-sheet-pairs');
-      } else {
-        addPage(group.map(([front])=>front),'tag-sheet-aligned',' · Depan');
-        addPage(group.map(([,back])=>back),'tag-sheet-aligned tag-sheet-backs',' · Belakang');
-      }
     }
     preview.replaceChildren(pages);
     return pageNumber;
@@ -543,12 +533,6 @@ export async function startAdmin() {
     const title=el('div',null,'section-head print-hide');
     title.append(el('h2','Pratinjau kartu ID'),close(tagDialog));
     host.replaceChildren(title);
-    const layout=el('select');
-    layout.add(new Option('Depan dan belakang berdampingan','paired'));
-    layout.add(new Option('Lembar depan dan belakang terpisah','aligned'));
-    layout.disabled=true;
-    const layoutField=field('Tata letak cetak',layout);
-    layoutField.classList.add('print-hide');
     const preview=el('div',null,'tag-preview');
     const controls=el('div',null,'action-row print-hide');
     const print=button('Cetak / Simpan PDF',()=>window.print());
@@ -559,7 +543,7 @@ export async function startAdmin() {
     retry.hidden=true;
     controls.append(print,retry);
     if (selection) controls.append(button('Kembali ke pilihan',()=>showTagPicker(selection),'outline'));
-    host.append(layoutField,printStatus,controls,preview);
+    host.append(printStatus,controls,preview);
     if (!tagDialog.open) tagDialog.showModal();
     try {
       const cards=[];
@@ -568,16 +552,8 @@ export async function startAdmin() {
         cards.push(...await Promise.all(ids.slice(i,i+4).map(loadTag)));
         if (!preview.isConnected) return;
       }
-      function draw() {
-        const pages=drawTagSheets(preview,cards,layout.value);
-        const instruction=layout.value==='paired'
-          ? 'Pilih cetak satu sisi dengan ukuran 100%.'
-          : 'Susun lembar belakang dengan membaliknya kiri ke kanan. Untuk cetak bolak-balik, pilih balik sisi pendek dan ukuran 100%.';
-        printStatus.textContent=`${cards.length} kartu · ${pages} halaman A4 lanskap. ${instruction}`;
-      }
-      layout.addEventListener('change',draw);
-      draw();
-      layout.disabled=false;
+      const pages=drawTagSheets(preview,cards);
+      printStatus.textContent=`${cards.length} kartu · ${pages} halaman A4 lanskap. Cetak satu sisi dengan skala 100%.`;
       print.disabled=false;
     } catch(error) {
       if (!preview.isConnected) return;
