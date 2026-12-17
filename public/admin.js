@@ -492,14 +492,12 @@ export async function startAdmin() {
     tag.setAttribute('aria-label',`Kartu ${r.name}`);
     const mark=el('div',null,'tag-info'), img=el('img',null,'tag-qr');
     const heading=el('h3',r.name,r.name.length>54?'tag-name-long':r.name.length>29?'tag-name-medium':undefined);
-    const slot=el('span',null,'lanyard-slot');
-    slot.setAttribute('aria-hidden','true');
     const code=el('p',null,'tag-code');
     code.append(el('span','No. Karyawan'),el('strong',r.code));
     mark.append(heading,el('p',r.division));
     img.src=r.qr;
     img.alt='QR absensi '+r.code;
-    tag.append(slot,mark,code);
+    tag.append(mark,code);
     const ready=[img.decode()];
     if (photoSource) {
       const portrait=el('img',null,'tag-photo');

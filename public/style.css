@@ -137,15 +137,14 @@ dialog .portrait { margin-top: .75rem; }
 }
 .tag-side-label { margin: 0 0 .4rem; text-align: center; color: var(--muted); font-size: .85rem; font-weight: 650; }
 .nametag {
-  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1.9mm;
+  gap: 1.3mm;
   width: 54mm;
   height: 86mm;
-  padding: 9.5mm 3mm 3mm;
+  padding: 3mm;
   overflow: hidden;
   border: .25mm solid var(--green);
   border-bottom: 2mm solid var(--green);
@@ -154,27 +153,24 @@ dialog .portrait { margin-top: .75rem; }
   text-align: center;
   line-height: 1.15;
 }
-.lanyard-slot {
-  position: absolute;
-  top: 2.6mm;
-  left: 50%;
-  width: 4.6mm;
-  height: 4.6mm;
-  transform: translateX(-50%);
-  background: #fff;
-  border: .25mm dashed #62947a;
-  border-radius: 50%;
-}
-.tag-info { width: 100%; overflow-wrap: anywhere; }
+.tag-info { flex: none; width: 100%; overflow-wrap: anywhere; }
 .tag-info h3 { margin: 0; color: var(--ink); font-size: 11pt; font-weight: 850; }
 .tag-info .tag-name-medium { font-size: 9.1pt; }
-.tag-info .tag-name-long { font-size: 7.5pt; }
-.tag-info p { margin: 1mm 0 0; color: var(--green); font-size: 8pt; font-weight: 700; }
-.tag-code { margin: 0; color: var(--green); font-size: 7pt; }
+.tag-info .tag-name-long { font-size: 7pt; }
+.tag-info p { margin: .7mm 0 0; color: var(--green); font-size: 8pt; font-weight: 700; }
+.tag-code { flex: none; margin: 0; color: var(--green); font-size: 7pt; }
 .tag-code strong { display: block; margin-top: .5mm; font-size: 9pt; letter-spacing: .045em; }
-.tag-photo { width: 18mm; height: 22mm; flex: none; object-fit: cover; border-radius: 1.5mm; }
-.tag-qr { display: block; width: 25mm; height: 25mm; flex: none; image-rendering: pixelated; }
-.tag-daily .tag-qr { width: 32mm; height: 32mm; }
+.tag-photo {
+  width: 28mm;
+  height: 29mm;
+  min-height: 22mm;
+  flex: 0 1 29mm;
+  object-fit: cover;
+  border-radius: 1.5mm;
+}
+.tag-qr { display: block; width: 30mm; height: 30mm; flex: none; image-rendering: pixelated; }
+.tag-monthly .tag-qr { margin-top: -.7mm; }
+.tag-daily .tag-qr { width: 37mm; height: 37mm; }
 .matrix-view { margin: 1rem 0; }
 .matrix-legend { display: flex; flex-wrap: wrap; gap: .35rem; margin: .55rem 0; }
 .matrix-legend span { padding: .22rem .5rem; border-radius: .3rem; font-size: .82rem; }
