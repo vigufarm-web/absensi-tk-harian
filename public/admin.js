@@ -183,10 +183,10 @@ export async function startAdmin() {
     status('register-status','Menyimpan pendaftaran…');
     try {
       const {name,division}=register.elements;
-      const monthly=needsPhoto();
-      if (monthly && !selectedPhoto) throw Error('Ambil atau pilih foto pegawai bulanan.');
+      const withPhoto=needsPhoto();
+      if (withPhoto && !selectedPhoto) throw Error('Ambil atau pilih foto untuk kartu.');
       const result=await api('/api/admin/register',{name:name.value,division:division.value,
-        type:monthly?'monthly':'daily',photo:monthly?await compressedPhoto:undefined});
+        type:withPhoto?'monthly':'daily',photo:withPhoto?await compressedPhoto:undefined});
       register.reset();
       selectedPhoto=compressedPhoto=null;
       preview.hidden=true;
@@ -248,7 +248,7 @@ export async function startAdmin() {
       const row=el('article',null,'person-row');
       const info=el('div');
       info.append(el('h3',p.name),el('p',`${p.code} · ${p.division}`,'muted'));
-      if (p.has_photo!==undefined) info.append(el('p',p.has_photo?'Pegawai Bulanan':'Pegawai Harian','muted'));
+      if (p.has_photo!==undefined) info.append(el('p',p.has_photo?'Pakai foto':'Tanpa foto','muted'));
       const actions=el('div',null,'action-row');
       const badge=el('span',labels[p.status],`badge ${p.status}`);
       actions.append(badge,button(p.status==='pending'?'Periksa':'Buka data',()=>editPerson(p),'outline'));
@@ -313,8 +313,7 @@ export async function startAdmin() {
     name.addEventListener('input',showDuplicates);
     bank.addEventListener('input',showDuplicates);
     showDuplicates();
-    form.append(field('Nama lengkap',name),field('Divisi',division));
-    if (p.has_photo!==0 || p.bank) form.append(field('Nomor rekening',bank));
+    form.append(field('Nama lengkap',name),field('Divisi',division),field('Nomor rekening',bank));
     form.append(field('Catatan verifikasi',note),duplicateStatus,reviewLabel,feedback,actions);
     if (p.status==='active' && !state.face?.required) {
       actions.append(button('Ganti QR',async event=>{
