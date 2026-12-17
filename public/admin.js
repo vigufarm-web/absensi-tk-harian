@@ -490,15 +490,19 @@ export async function startAdmin() {
     const photoSource=hasPossiblePhoto?(cloudEnabled?(await api(path+'/photo')).photo:path+'/photo'):'';
     const tag=el('article',null,photoSource?'nametag tag-monthly':'nametag tag-daily');
     tag.setAttribute('aria-label',`Kartu ${r.name}`);
+    const brand=el('header',null,'tag-brand'), logo=el('img',null,'tag-logo');
+    logo.src=$('brand-logo').src;
+    logo.alt='';
+    brand.append(logo,el('strong','VIGU FARM'));
     const mark=el('div',null,'tag-info'), img=el('img',null,'tag-qr');
     const heading=el('h3',r.name,r.name.length>54?'tag-name-long':r.name.length>29?'tag-name-medium':undefined);
-    const code=el('p',null,'tag-code');
+    const code=el('footer',null,'tag-code');
     code.append(el('span','No. Karyawan'),el('strong',r.code));
     mark.append(heading,el('p',r.division));
     img.src=r.qr;
     img.alt='QR absensi '+r.code;
-    tag.append(mark,code);
-    const ready=[img.decode()];
+    tag.append(brand,mark);
+    const ready=[logo.decode(),img.decode()];
     if (photoSource) {
       const portrait=el('img',null,'tag-photo');
       portrait.alt='Foto '+r.name;
@@ -506,7 +510,7 @@ export async function startAdmin() {
       tag.append(portrait);
       ready.push(portrait.decode());
     }
-    tag.append(img);
+    tag.append(img,code);
     await Promise.all(ready);
     return tag;
   }

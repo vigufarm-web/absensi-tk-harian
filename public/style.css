@@ -140,37 +140,69 @@ dialog .portrait { margin-top: .75rem; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 1.3mm;
+  gap: 1mm;
   width: 54mm;
   height: 86mm;
-  padding: 3mm;
   overflow: hidden;
   border: .25mm solid var(--green);
-  border-bottom: 2mm solid var(--green);
+  border-bottom: 1.2mm solid var(--green);
   background: white;
   color: var(--ink);
   text-align: center;
   line-height: 1.15;
 }
-.tag-info { flex: none; width: 100%; overflow-wrap: anywhere; }
-.tag-info h3 { margin: 0; color: var(--ink); font-size: 11pt; font-weight: 850; }
-.tag-info .tag-name-medium { font-size: 9.1pt; }
-.tag-info .tag-name-long { font-size: 7pt; }
-.tag-info p { margin: .7mm 0 0; color: var(--green); font-size: 8pt; font-weight: 700; }
-.tag-code { flex: none; margin: 0; color: var(--green); font-size: 7pt; }
-.tag-code strong { display: block; margin-top: .5mm; font-size: 9pt; letter-spacing: .045em; }
+.tag-brand {
+  display: flex;
+  flex: 0 0 10.5mm;
+  align-items: center;
+  align-self: stretch;
+  gap: 1.8mm;
+  padding: 0 3mm;
+  border-bottom: .5mm solid #d6ab50;
+  background: linear-gradient(105deg,#114b32,#1e633f);
+  color: white;
+  font-size: 10pt;
+  letter-spacing: .12em;
+}
+.tag-logo {
+  width: 6.5mm;
+  height: 6.5mm;
+  padding: .45mm;
+  border-radius: 1.1mm;
+  background: white;
+  object-fit: contain;
+}
+.tag-info { flex: none; width: 100%; padding: 0 2.5mm; margin-top: .45mm; overflow-wrap: anywhere; }
+.tag-info h3 { margin: 0; color: var(--ink); font-size: 10.5pt; font-weight: 800; line-height: 1.05; text-transform: uppercase; }
+.tag-info .tag-name-medium { font-size: 9pt; }
+.tag-info .tag-name-long { font-size: 6.6pt; }
+.tag-info p { margin: .55mm 0 0; color: var(--green); font-size: 7pt; font-weight: 650; }
 .tag-photo {
   width: 28mm;
-  height: 29mm;
-  min-height: 22mm;
-  flex: 0 1 29mm;
+  height: 26mm;
+  min-height: 16mm;
+  flex: 0 1 26mm;
   object-fit: cover;
-  border-radius: 1.5mm;
+  border: .25mm solid #d8e2dc;
+  border-radius: 1.6mm;
 }
 .tag-qr { display: block; width: 30mm; height: 30mm; flex: none; image-rendering: pixelated; }
-.tag-monthly .tag-qr { margin-top: -.7mm; }
+.tag-monthly .tag-qr { margin-top: -.6mm; }
+.tag-daily .tag-info { margin-top: auto; }
 .tag-daily .tag-qr { width: 37mm; height: 37mm; }
+.tag-code {
+  display: flex;
+  flex: 0 0 6.2mm;
+  align-items: center;
+  justify-content: center;
+  gap: 1.4mm;
+  width: calc(100% - 6mm);
+  margin-top: auto;
+  border-top: .25mm solid var(--line);
+  color: var(--muted);
+  font-size: 6.8pt;
+}
+.tag-code strong { color: var(--green); font-size: 9pt; letter-spacing: .045em; }
 .matrix-view { margin: 1rem 0; }
 .matrix-legend { display: flex; flex-wrap: wrap; gap: .35rem; margin: .55rem 0; }
 .matrix-legend span { padding: .22rem .5rem; border-radius: .3rem; font-size: .82rem; }
