@@ -177,19 +177,45 @@ dialog .portrait { margin-top: .75rem; }
 .tag-info .tag-name-medium { font-size: 9pt; }
 .tag-info .tag-name-long { font-size: 6.6pt; }
 .tag-info p { margin: .55mm 0 0; color: var(--green); font-size: 7pt; font-weight: 650; }
-.tag-photo {
-  width: 28mm;
-  height: 26mm;
-  min-height: 16mm;
-  flex: 0 1 26mm;
-  object-fit: cover;
-  border: .25mm solid #d8e2dc;
-  border-radius: 1.6mm;
+.tag-media {
+  display: grid;
+  grid-template-rows: repeat(2,minmax(0,1fr));
+  justify-items: center;
+  gap: .65mm;
+  width: 100%;
+  min-height: 45mm;
+  flex: 0 1 58.65mm;
 }
-.tag-qr { display: block; width: 30mm; height: 30mm; flex: none; image-rendering: pixelated; }
-.tag-monthly .tag-qr { margin-top: -.6mm; }
+.tag-qr-frame {
+  position: relative;
+  display: block;
+  width: 37mm;
+  height: 37mm;
+  flex: none;
+  padding: .55mm;
+}
+.tag-qr-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: .4mm solid var(--green);
+  border-radius: 1.4mm;
+  mask:
+    linear-gradient(#000 0 0) left top / 4.5mm 4.5mm no-repeat,
+    linear-gradient(#000 0 0) right top / 4.5mm 4.5mm no-repeat,
+    linear-gradient(#000 0 0) left bottom / 4.5mm 4.5mm no-repeat,
+    linear-gradient(#000 0 0) right bottom / 4.5mm 4.5mm no-repeat;
+  pointer-events: none;
+}
+.tag-media > :is(.tag-photo,.tag-qr-frame) { width: auto; height: 100%; aspect-ratio: 1; }
+.tag-photo {
+  display: block;
+  object-fit: cover;
+  border: .4mm solid var(--green);
+  border-radius: 1.4mm;
+}
+.tag-qr { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
 .tag-daily .tag-info { margin-top: auto; }
-.tag-daily .tag-qr { width: 37mm; height: 37mm; }
 .tag-code {
   display: flex;
   flex: 0 0 6.2mm;

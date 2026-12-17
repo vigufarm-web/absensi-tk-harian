@@ -497,20 +497,26 @@ export async function startAdmin() {
     const mark=el('div',null,'tag-info'), img=el('img',null,'tag-qr');
     const heading=el('h3',r.name,r.name.length>54?'tag-name-long':r.name.length>29?'tag-name-medium':undefined);
     const code=el('footer',null,'tag-code');
+    const qrFrame=el('div',null,'tag-qr-frame');
     code.append(el('span','No. Karyawan'),el('strong',r.code));
     mark.append(heading,el('p',r.division));
     img.src=r.qr;
     img.alt='QR absensi '+r.code;
+    qrFrame.append(img);
     tag.append(brand,mark);
     const ready=[logo.decode(),img.decode()];
     if (photoSource) {
+      const media=el('div',null,'tag-media');
       const portrait=el('img',null,'tag-photo');
       portrait.alt='Foto '+r.name;
       portrait.src=photoSource;
-      tag.append(portrait);
+      media.append(portrait,qrFrame);
+      tag.append(media);
       ready.push(portrait.decode());
+    } else {
+      tag.append(qrFrame);
     }
-    tag.append(img,code);
+    tag.append(code);
     await Promise.all(ready);
     return tag;
   }
