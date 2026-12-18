@@ -7,7 +7,8 @@ import { adjacentDay, duplicatePersonWarning } from './period-rules.js';
 
 const labels={pending:'Menunggu verifikasi',active:'Aktif',returned:'Dikembalikan',inactive:'Arsip'};
 const close = dialog => button('Tutup',() => dialog.close(),'outline');
-const cardsPerSheet=8;
+const cardColumns=4, cardRows=2;
+const cardsPerSheet=cardColumns*cardRows;
 
 function field(text, input) {
   const label=el('label',text);
@@ -527,10 +528,16 @@ export async function startAdmin() {
     for (let i=0;i<cards.length;i+=cardsPerSheet) {
       const page=el('section',null,'tag-page'), sheet=el('div',null,'tag-sheet');
       page.append(el('p',`Halaman ${++pageNumber}`,'tag-side-label print-hide'),sheet);
-      for (const card of cards.slice(i,i+cardsPerSheet)) {
-        const cut=el('div',null,'tag-cut');
-        cut.append(card);
-        sheet.append(cut);
+      sheet.style.setProperty('--card-columns',cardColumns);
+      sheet.style.setProperty('--card-rows',cardRows);
+      sheet.append(...cards.slice(i,i+cardsPerSheet));
+      for (const [direction, count] of [['vertical',cardColumns],['horizontal',cardRows]]) {
+        for (let index=0;index<=count;index++) {
+          const line=el('span',null,`tag-cut-guide tag-cut-${direction}`);
+          line.setAttribute('aria-hidden','true');
+          line.style.setProperty('--cut-index',index);
+          sheet.append(line);
+        }
       }
       pages.append(page);
     }
@@ -564,7 +571,7 @@ export async function startAdmin() {
         if (!preview.isConnected) return;
       }
       const pages=drawTagSheets(preview,cards);
-      printStatus.textContent=`${cards.length} kartu · ${pages} halaman A4 lanskap. Garis potong 6 × 9 cm. Cetak dengan skala 100%.`;
+      printStatus.textContent=`${cards.length} kartu · ${pages} halaman A4 lanskap. Kisi potong 6 × 9 cm. Cetak dengan skala 100%.`;
       print.disabled=false;
     } catch(error) {
       if (!preview.isConnected) return;
