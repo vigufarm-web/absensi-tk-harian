@@ -527,7 +527,11 @@ export async function startAdmin() {
     for (let i=0;i<cards.length;i+=cardsPerSheet) {
       const page=el('section',null,'tag-page'), sheet=el('div',null,'tag-sheet');
       page.append(el('p',`Halaman ${++pageNumber}`,'tag-side-label print-hide'),sheet);
-      sheet.append(...cards.slice(i,i+cardsPerSheet));
+      for (const card of cards.slice(i,i+cardsPerSheet)) {
+        const cut=el('div',null,'tag-cut');
+        cut.append(card);
+        sheet.append(cut);
+      }
       pages.append(page);
     }
     preview.replaceChildren(pages);
@@ -560,7 +564,7 @@ export async function startAdmin() {
         if (!preview.isConnected) return;
       }
       const pages=drawTagSheets(preview,cards);
-      printStatus.textContent=`${cards.length} kartu · ${pages} halaman A4 lanskap. Cetak satu sisi dengan skala 100%.`;
+      printStatus.textContent=`${cards.length} kartu · ${pages} halaman A4 lanskap. Garis potong 6 × 9 cm. Cetak dengan skala 100%.`;
       print.disabled=false;
     } catch(error) {
       if (!preview.isConnected) return;

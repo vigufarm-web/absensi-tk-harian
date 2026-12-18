@@ -133,7 +133,14 @@ dialog .portrait { margin-top: .75rem; }
 .tag-page + .tag-page { border-top: 1px solid var(--line); padding-top: .7rem; }
 .tag-sheet {
   display: grid; width: max-content; min-width: 100%; justify-content: center;
-  grid-template-columns: repeat(4,54mm); gap: 1rem;
+  grid-template-columns: repeat(4,60mm); gap: 1rem;
+}
+.tag-cut {
+  display: grid;
+  place-items: center;
+  width: 60mm;
+  height: 90mm;
+  border: .25mm dashed #6b7871;
 }
 .tag-side-label { margin: 0 0 .4rem; text-align: center; color: var(--muted); font-size: .85rem; font-weight: 650; }
 .nametag {
@@ -267,6 +274,7 @@ dialog .portrait { margin-top: .75rem; }
   #tag-dialog .tag-preview { display: block; margin: 0; overflow: visible; }
   #tag-dialog .tag-page { padding: 0; border: 0; break-inside: avoid; }
   #tag-dialog .tag-page + .tag-page { break-before: page; }
-  #tag-dialog .tag-sheet { width: auto; min-width: 0; gap: 4mm; }
+  #tag-dialog .tag-sheet { width: auto; min-width: 0; gap: 4mm 10mm; }
+  #tag-dialog .tag-cut { break-inside: avoid; }
   #tag-dialog .nametag { width: 54mm; height: 86mm; margin: 0; break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
